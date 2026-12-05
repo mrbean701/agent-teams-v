@@ -246,7 +246,7 @@ check('a5 — edit_plan.team_id is allow-listed with a reason instead of printed
     assert.equal(empty, 'Staged plan updated atomically (2 members, 1 tasks, 0 dependencies). No members were spawned and no tasks were scheduled.');
     const gateSource = readFileSync(join(REPO_ROOT, 'tests', 't98-render-coverage.mjs'), 'utf8');
     assert.match(gateSource, /tool: 'agent_teams_edit_plan',\s*\n\s*field: 'team_id',/u, 'the gate must declare this field in ALLOW_LIST');
-    assert.match(gateSource, /field: 'team_id',\s*\n\s*file: 'lib\/tools\.js:1142-1152',/u, 'the entry must name the render line');
+    assert.match(gateSource, /field: 'team_id',\s*\n\s*file: 'lib\/tools\.js:1145-1155',/u, 'the entry must name the render line');
 });
 
 check('a6 — status prints team_id and phase of the snapshot it describes', () => {

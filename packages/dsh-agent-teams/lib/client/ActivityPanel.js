@@ -21,7 +21,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { IconBranchOutline16, IconChevronDownOutline14, IconPanelLeftOutline16, IconStopFill16, IconWarningOutline16, } from "./icons.js";
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { currentSessionId } from "./session-navigation.js";
-import { activityPanelExpandedForSession, activityPanelShouldAutoExpand, compactDagLayout, compactModelLabel, COMPACT_DAG_NODE_HEIGHT, COMPACT_DAG_NODE_WIDTH, dependencyFocusTaskId, memberRouteLabel, orderDelegationMembers, relatedTaskIds, taskModelLabel, teamIsActive, usesParallelTaskGrid, } from "./activity-model.js";
+import { activityPanelExpandedForSession, activityPanelShouldAutoExpand, compactModelLabel, COMPACT_DAG_COLUMN_GAP, COMPACT_DAG_NODE_HEIGHT, COMPACT_DAG_NODE_WIDTH, COMPACT_DAG_ROW_GAP, dependencyFocusTaskId, GRID_DAG_COLUMNS, gridDagLayout, memberActivityBucket, memberRouteLabel, orderDelegationMembers, orderedMembersByRecency, PROGRESS_COLUMNS, PROGRESS_ROWS, progressWindow, relatedTaskIds, sortProgressTasks, taskModelLabel, teamIsActive, } from "./activity-model.js";
 import { ACTIVITY_HALT_URL, getActivityMonitorTargetsSnapshot, getActivitySnapshotsSnapshot, startActivityPolling, subscribeActivityMonitorTargets, subscribeActivitySnapshots, } from "./activity-monitor.js";
 import { ACTION_ART, LEAD_ART, memberArtUrl } from "./artwork.js";
 import { OPEN_PANEL_EVENT } from "./AgentTeamsCard.js";
@@ -217,14 +217,24 @@ function taskSummary(team, t, discarded = false) {
         return t('task.summary.blocked', { tasks: formatTaskIds(blocked.map((task) => task.id), t) });
     return t('task.summary.waitingSchedule');
 }
-function ProgressOverview({ team, t, discarded = false }) {
+function ProgressOverview({ team, t, discarded = false, wakeMarks }) {
+    const [sort, setSort] = useState('newest');
+    const [expanded, setExpanded] = useState(false);
     const running = discarded ? 0 : team.tasks.filter((task) => task.state === 'running').length;
     const claimed = discarded ? 0 : team.tasks.filter((task) => task.state === 'claimed').length;
     const blocked = discarded ? 0 : team.tasks.filter((task) => task.state === 'blocked').length;
     const completed = discarded ? 0 : team.tasks.filter((task) => task.status === 'completed').length;
     const settled = !discarded && team.tasks.length > 0 && team.tasks.every((task) => (task.status === 'completed' || task.status === 'failed' || task.status === 'cancelled'));
     const summaryTone = discarded ? 'discarded' : blocked > 0 || team.tasks.some(task => task.status === 'failed' || task.status === 'cancelled') ? 'warning' : settled ? 'completed' : 'running';
-    return (_jsxs("section", { className: css.progressOverview, "aria-label": t('progress.aria'), "data-progress-summary": true, children: [_jsx("span", { className: css.progressTitle, children: t('progress.title') }), team.tasks.length > 0 ? (_jsx("span", { className: css.progressSegments, "aria-hidden": true, children: team.tasks.map((task) => _jsx("span", { "data-state": discarded ? 'cancelled' : taskTone(task.state, task.status) }, task.id)) })) : _jsx("span", { className: css.progressEmpty }), _jsxs("span", { className: css.progressLegend, children: [_jsx("span", { "data-state": "running", children: t('progress.running', { count: running }) }), claimed > 0 && _jsx("span", { "data-state": "claimed", children: t('progress.claimed', { count: claimed }) }), _jsx("span", { "data-state": "blocked", children: t('progress.blocked', { count: blocked }) }), _jsx("span", { "data-state": "completed", children: t('progress.delivered', { count: completed }) })] }), _jsxs("span", { className: css.progressSummary, "data-state": summaryTone, children: [_jsx("span", { className: css.progressSummaryDot }), _jsx("span", { children: taskSummary(team, t, discarded) })] })] }));
+    const window = progressWindow(team.tasks, { rows: PROGRESS_ROWS, columns: PROGRESS_COLUMNS, expanded });
+    const chips = sortProgressTasks(window.tasks, sort);
+    const members = orderedMembersByRecency(team.members, wakeMarks, undefined, team.tasks);
+    return (_jsxs("section", { className: css.progressOverview, "aria-label": t('progress.aria'), "data-progress-summary": true, children: [_jsxs("div", { className: css.progressHead, children: [_jsx("span", { className: css.progressTitle, children: t('progress.title') }), team.tasks.length > 0 ? (_jsx("span", { className: css.progressSegments, "aria-hidden": true, children: team.tasks.map((task) => _jsx("span", { "data-state": discarded ? 'cancelled' : taskTone(task.state, task.status) }, task.id)) })) : _jsx("span", { className: css.progressEmpty }), _jsxs("span", { className: css.progressLegend, children: [_jsx("span", { "data-state": "running", children: t('progress.running', { count: running }) }), claimed > 0 && _jsx("span", { "data-state": "claimed", children: t('progress.claimed', { count: claimed }) }), _jsx("span", { "data-state": "blocked", children: t('progress.blocked', { count: blocked }) }), _jsx("span", { "data-state": "completed", children: t('progress.delivered', { count: completed }) })] }), _jsxs("span", { className: css.progressSummary, "data-state": summaryTone, children: [_jsx("span", { className: css.progressSummaryDot }), _jsx("span", { children: taskSummary(team, t, discarded) })] })] }), team.tasks.length > 0 && _jsx("ol", { className: css.progressGrid, "data-progress-grid": true, "data-progress-window": window.shown, "data-expanded": expanded || undefined, children: chips.map((task) => {
+                const model = taskModelLabel(task, team.members);
+                return _jsx("li", { className: css.progressChip, "data-task-chip": task.id, "data-state": discarded ? 'cancelled' : taskTone(task.state, task.status), "data-verdict-stale": task.verdictStale === undefined ? undefined : 'true', title: taskTitle(task, model), children: task.id }, task.id);
+            }) }), _jsxs("div", { className: css.progressTools, children: [_jsx("span", { className: css.progressWindowNote, children: window.hidden > 0 && !expanded
+                        ? t('progress.window', { shown: window.shown, total: window.total })
+                        : t('progress.windowAll', { total: window.total }) }), _jsxs("label", { className: css.progressSortLabel, children: [_jsx("span", { children: t('progress.sort') }), _jsxs("select", { className: css.progressSort, "data-progress-sort": true, value: sort, onChange: (event) => { setSort(event.target.value === 'status' ? 'status' : 'newest'); }, children: [_jsx("option", { value: "newest", children: t('progress.sort.newest') }), _jsx("option", { value: "status", children: t('progress.sort.status') })] })] }), _jsx("button", { type: "button", className: css.progressExpand, "data-progress-expand": true, "aria-expanded": expanded, onClick: () => { setExpanded((current) => !current); }, children: expanded ? t('progress.collapse', { count: window.total }) : t('progress.expand', { count: window.total }) })] }), members.length > 0 && _jsx("div", { className: css.progressMembers, "data-progress-members": true, "aria-label": t('progress.members.aria'), children: members.map((member) => _jsxs("span", { className: css.progressMemberChip, "data-member-chip": member.name, "data-member-state": memberActivityBucket(member, team.tasks), title: memberRouteLabel(member) || member.name, children: [_jsx("span", { className: css.progressMemberDot }), member.name] }, member.id || member.name)) })] }));
 }
 /** Workspace-only summary of durable completion and the current unread inbox.
  * The snapshot is not a chat transcript: it provides at most five unread
@@ -250,9 +260,10 @@ function DependencyMap({ tasks, members, t, discarded = false, workspace = false
     const focusedTaskId = dependencyFocusTaskId(pinnedTaskId, keyboardTaskId, hoverTaskId);
     const nodeWidth = workspace ? 164 : COMPACT_DAG_NODE_WIDTH;
     const nodeHeight = workspace ? 76 : COMPACT_DAG_NODE_HEIGHT;
-    const layout = useMemo(() => compactDagLayout(tasks, workspace
-        ? { nodeWidth: 164, nodeHeight: 76, columnGap: 36, rowGap: 16 } : undefined), [tasks, workspace]);
-    const parallel = useMemo(() => usesParallelTaskGrid(tasks), [tasks]);
+    const layout = useMemo(() => gridDagLayout(tasks, workspace
+        ? { columns: GRID_DAG_COLUMNS, nodeWidth: 164, nodeHeight: 76, columnGap: 36, rowGap: 16 }
+        : { columns: GRID_DAG_COLUMNS, nodeWidth: COMPACT_DAG_NODE_WIDTH, nodeHeight: COMPACT_DAG_NODE_HEIGHT, columnGap: COMPACT_DAG_COLUMN_GAP, rowGap: COMPACT_DAG_ROW_GAP }), [tasks, workspace]);
+    const chained = layout.edges.length > 0;
     const related = useMemo(() => focusedTaskId === null ? null : relatedTaskIds(focusedTaskId, tasks), [focusedTaskId, tasks]);
     const scheduleHover = (id) => {
         if (hoverTimer.current !== null) {
@@ -292,16 +303,14 @@ function DependencyMap({ tasks, members, t, discarded = false, workspace = false
     const detailModel = taskModelLabel(detailTask, members);
     const waitingOn = detailTask.dependencies.filter((dependency) => (tasks.find((task) => task.id === dependency)?.status !== 'completed'));
     const dependents = tasks.filter((task) => task.dependencies.includes(detailTask.id));
-    return (_jsxs("section", { className: css.dependencySection, "aria-label": t('dependency.aria'), "data-dependency-map": true, children: [_jsxs("header", { className: css.sectionHead, children: [_jsxs("button", { type: "button", className: css.sectionToggleTitle, onClick: () => { setOpen((current) => !current); }, "aria-expanded": open, children: [_jsx(Chevron, { open: open }), _jsx(IconBranchOutline16, {}), " ", t(parallel ? 'dependency.parallel' : 'dependency.title')] }), _jsx("span", { className: css.sectionHint, children: pinnedTaskId === null
-                            ? t(parallel ? 'dependency.hint.parallel' : workspace ? 'workspace.dependencies' : 'dependency.hint.chain')
-                            : t('dependency.hint.pinned', { taskId: pinnedTaskId }) })] }), open && (_jsxs(_Fragment, { children: [_jsx("div", { className: css.dagViewport, children: _jsxs("div", { className: css.dagCanvas, "data-layout": parallel ? 'parallel' : 'dependency', style: parallel ? undefined : { width: layout.width, height: layout.height }, children: [!parallel && _jsx("svg", { className: css.dagEdges, width: layout.width, height: layout.height, "aria-hidden": true, children: layout.edges.map((edge) => {
+    return (_jsxs("section", { className: css.dependencySection, "aria-label": t('dependency.aria'), "data-dependency-map": true, children: [_jsxs("header", { className: css.sectionHead, children: [_jsxs("button", { type: "button", className: css.sectionToggleTitle, onClick: () => { setOpen((current) => !current); }, "aria-expanded": open, children: [_jsx(Chevron, { open: open }), _jsx(IconBranchOutline16, {}), " ", t(chained ? 'dependency.title' : 'dependency.parallel')] }), _jsx("span", { className: css.sectionHint, children: pinnedTaskId === null
+                            ? t(!chained ? 'dependency.hint.parallel' : workspace ? 'workspace.dependencies' : 'dependency.hint.chain')
+                            : t('dependency.hint.pinned', { taskId: pinnedTaskId }) })] }), open && (_jsxs(_Fragment, { children: [_jsx("div", { className: css.dagViewport, children: _jsxs("div", { className: css.dagCanvas, "data-layout": "grid", style: { width: layout.width, height: layout.height }, children: [_jsx("svg", { className: css.dagEdges, width: layout.width, height: layout.height, "aria-hidden": true, children: layout.edges.map((edge) => {
                                         const active = related !== null && related.has(edge.from) && related.has(edge.to);
                                         return _jsx("path", { d: edge.path, "data-active": active, "data-dimmed": related !== null && !active }, `${edge.from}:${edge.to}`);
                                     }) }), layout.nodes.map(({ task, x, y }) => {
                                     const model = taskModelLabel(task, members);
-                                    return (_jsxs("button", { type: "button", className: css.dagNode, style: parallel
-                                            ? { height: nodeHeight }
-                                            : { left: x, top: y, width: nodeWidth, height: nodeHeight }, "data-task-id": task.id, "data-state": discarded ? 'cancelled' : taskTone(task.state, task.status), "data-verdict-stale": task.verdictStale === undefined ? undefined : 'true', "data-task-model": model || undefined, "data-focused": related?.has(task.id) ?? false, "data-dimmed": related !== null && !related.has(task.id), "aria-pressed": pinnedTaskId === task.id, title: taskTitle(task, model), onClick: () => { const next = pinnedTaskId === task.id ? null : task.id; setPinnedTaskId(next); onSelectTask?.(next); }, onMouseEnter: () => { scheduleHover(task.id); }, onMouseLeave: () => { scheduleHover(null); }, onFocus: () => { setKeyboardTaskId(task.id); }, onBlur: () => { setKeyboardTaskId(null); }, children: [_jsxs("span", { className: css.dagNodeHead, children: [_jsx("span", { className: css.dagNodeDot }), task.id, workspace && _jsx("span", { className: css.dagOwner, children: task.assignee || t('task.assignee.unclaimed') })] }), _jsx("span", { className: css.dagNodeLabel, children: workspace ? task.subject : compactTaskLabel(task.subject) }), !discarded && task.state === 'claimed' && _jsx("span", { className: css.dagClaimedState, children: t('task.status.claimed') }), task.state === 'running' && (_jsx("span", { className: css.dagRunningState, "aria-label": t('task.runningAria'), children: _jsx(WorkGlyph, { active: true }) }))] }, task.id));
+                                    return (_jsxs("button", { type: "button", className: css.dagNode, style: { left: x, top: y, width: nodeWidth, height: nodeHeight }, "data-task-id": task.id, "data-state": discarded ? 'cancelled' : taskTone(task.state, task.status), "data-verdict-stale": task.verdictStale === undefined ? undefined : 'true', "data-task-model": model || undefined, "data-focused": related?.has(task.id) ?? false, "data-dimmed": related !== null && !related.has(task.id), "aria-pressed": pinnedTaskId === task.id, title: taskTitle(task, model), onClick: () => { const next = pinnedTaskId === task.id ? null : task.id; setPinnedTaskId(next); onSelectTask?.(next); }, onMouseEnter: () => { scheduleHover(task.id); }, onMouseLeave: () => { scheduleHover(null); }, onFocus: () => { setKeyboardTaskId(task.id); }, onBlur: () => { setKeyboardTaskId(null); }, children: [_jsxs("span", { className: css.dagNodeHead, children: [_jsx("span", { className: css.dagNodeDot }), task.id, workspace && _jsx("span", { className: css.dagOwner, children: task.assignee || t('task.assignee.unclaimed') })] }), _jsx("span", { className: css.dagNodeLabel, children: workspace ? task.subject : compactTaskLabel(task.subject) }), !discarded && task.state === 'claimed' && _jsx("span", { className: css.dagClaimedState, children: t('task.status.claimed') }), task.state === 'running' && (_jsx("span", { className: css.dagRunningState, "aria-label": t('task.runningAria'), children: _jsx(WorkGlyph, { active: true }) }))] }, task.id));
                                 })] }) }), _jsxs("section", { className: css.taskDetail, "data-task-detail": detailTask.id, children: [_jsxs("span", { className: css.taskDetailHead, children: [_jsx("span", { className: css.taskDetailId, children: detailTask.id }), _jsx("span", { className: css.taskDetailSubject, title: detailTask.subject, children: detailTask.subject.replace(/^开发\s*/u, '') }), _jsx("span", { className: css.taskDetailBadge, "data-state": discarded ? 'cancelled' : taskTone(detailTask.state, detailTask.status), children: discarded ? t('task.status.notRun') : taskStatusLabel(detailTask.status, t) })] }), _jsxs("span", { className: css.taskDetailLine, children: [detailTask.assignee || t('task.assignee.unclaimed'), " \u00B7 ", discarded
                                         ? t('task.detail.notRun')
                                         : detailTask.status === 'completed'
@@ -325,6 +334,31 @@ export function TeamSection({ team, modelDirectory, onContinuePlanning, onDiscar
     const [stopOpen, setStopOpen] = useState(false);
     const [stopping, setStopping] = useState(false);
     const [stopError, setStopError] = useState('');
+    // Round 26: the panel stamps its own "just woke up" order. The host snapshot
+    // carries no join time, so recency lives here (a ref) and never in the DTO.
+    const wakeMarks = useRef(new Map());
+    const wakeSeq = useRef(0);
+    const previousRunning = useRef(new Set());
+    const [, setWakeTick] = useState(0);
+    const runningKey = team.members.map((member) => (member.activity === 'working' || member.status === 'working' ? '1' : '0') + member.name).join('|');
+    useEffect(() => {
+        const marks = wakeMarks.current;
+        const nowRunning = new Set();
+        let stamped = false;
+        for (const member of team.members) {
+            if (member.activity !== 'working' && member.status !== 'working')
+                continue;
+            nowRunning.add(member.name);
+            if (!previousRunning.current.has(member.name)) {
+                wakeSeq.current += 1;
+                marks.set(member.name, wakeSeq.current);
+                stamped = true;
+            }
+        }
+        previousRunning.current = nowRunning;
+        if (stamped)
+            setWakeTick((current) => current + 1);
+    }, [runningKey]);
     const discarded = historic && team.phase === 'staged';
     const stopped = !historic && team.halted === true;
     const busyCount = team.members.filter((member) => member.activity === 'working').length;
@@ -391,22 +425,19 @@ export function TeamSection({ team, modelDirectory, onContinuePlanning, onDiscar
                                                                 ? 'captain.state.collected'
                                                                 : allSettled
                                                                     ? 'captain.state.settled'
-                                                                    : 'captain.state.waiting')] })] }), _jsx(ProgressOverview, { team: team, t: t, discarded: discarded }), _jsxs("div", { className: css.panelColumnMain, "data-panel-column": "member", children: [_jsx(AddMemberControl, { team: team, modelDirectory: modelDirectory, t: t, historic: historic, stopped: stopped }), (() => {
-                                const orderedMembers = orderDelegationMembers(team.members, team.tasks);
-                                const runningMembers = orderedMembers.filter((member) => (member.activity === 'working' || member.status === 'working'
-                                    || team.tasks.some((task) => task.assignee === member.name
-                                        && (task.status === 'pending' || task.status === 'claimed' || task.status === 'in_progress'))));
-                                const visibleMembers = membersOpen ? orderedMembers : runningMembers;
-                                const hiddenFinishedCount = orderedMembers.length - visibleMembers.length;
+                                                                    : 'captain.state.waiting')] })] }), _jsx(ProgressOverview, { team: team, t: t, discarded: discarded, wakeMarks: wakeMarks.current }), _jsxs("div", { className: css.panelColumnMain, "data-panel-column": "member", children: [_jsx(AddMemberControl, { team: team, modelDirectory: modelDirectory, t: t, historic: historic, stopped: stopped }), (() => {
+                                const rosterOrder = orderDelegationMembers(team.members, team.tasks);
+                                const orderedMembers = orderedMembersByRecency(team.members, wakeMarks.current, rosterOrder, team.tasks);
+                                const visibleMembers = membersOpen ? orderedMembers : [];
                                 const expandLabel = membersOpen
                                     ? t('members.collapse')
-                                    : hiddenFinishedCount > 0
-                                        ? t('members.expandFinished', { count: hiddenFinishedCount })
+                                    : orderedMembers.length > 0
+                                        ? t('members.expandAll', { count: orderedMembers.length })
                                         : t('members.expand');
-                                return (_jsxs(_Fragment, { children: [_jsxs("button", { type: "button", className: css.membersToggle, onClick: () => { setMembersOpen((current) => !current); }, "aria-expanded": membersOpen, "data-members-toggle": true, children: [_jsxs("span", { children: [_jsx(Chevron, { open: membersOpen }), t('members.toggle', { count: team.members.length })] }), _jsx("span", { children: expandLabel })] }), (membersOpen || visibleMembers.length > 0) && _jsxs("div", { className: css.delegationTree, children: [team.members.length === 0 && _jsx("span", { className: css.emptyHint, children: t('members.empty') }), visibleMembers.map((member) => {
+                                return (_jsxs(_Fragment, { children: [_jsxs("button", { type: "button", className: css.membersToggle, onClick: () => { setMembersOpen((current) => !current); }, "aria-expanded": membersOpen, "data-members-toggle": true, children: [_jsxs("span", { children: [_jsx(Chevron, { open: membersOpen }), t('members.toggle', { count: team.members.length })] }), _jsx("span", { children: expandLabel })] }), membersOpen && _jsxs("div", { className: css.delegationTree, children: [team.members.length === 0 && _jsx("span", { className: css.emptyHint, children: t('members.empty') }), visibleMembers.map((member) => {
                                                     const owned = team.tasks.filter((task) => task.assignee === member.name);
                                                     const memberModel = memberRouteLabel(member);
-                                                    return (_jsxs("div", { className: css.memberBlock, "data-activity": member.activity, "data-selected-member": workspace && selectedAssignee === member.name || undefined, children: [_jsx("span", { className: css.memberBranch, "aria-hidden": true, children: _jsx("span", {}) }), _jsxs("button", { type: "button", className: css.memberRow, "data-activity": member.activity, onClick: () => {
+                                                    return (_jsxs("div", { className: css.memberBlock, "data-member-row": member.name, "data-activity": member.activity, "data-selected-member": workspace && selectedAssignee === member.name || undefined, children: [_jsx("span", { className: css.memberBranch, "aria-hidden": true, children: _jsx("span", {}) }), _jsxs("button", { type: "button", className: css.memberRow, "data-activity": member.activity, onClick: () => {
                                                                     if (member.id !== '') {
                                                                         onNavigate(team.captainSessionId, member.id);
                                                                     }

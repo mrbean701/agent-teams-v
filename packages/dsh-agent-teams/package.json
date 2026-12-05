@@ -1,6 +1,6 @@
 {
   "name": "@nami/dsh-agent-teams",
-  "version": "0.2.0-dev.0",
+  "version": "0.2.0-dev.8",
   "description": "Fork of @nanmicoder/dsh-agent-teams@0.1.28 — adds runtime member model switching and manual member add.",
   "type": "module",
   "main": "lib/index.js",

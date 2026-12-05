@@ -277,3 +277,154 @@ export function relatedTaskIds(taskId, tasks) {
     visitDownstream(taskId);
     return related;
 }
+/** Five columns filled left to right, then top to bottom (round 26 grid). */
+export const GRID_DAG_COLUMNS = 5;
+const GRID_DAG_NODE_WIDTH = 164;
+const GRID_DAG_NODE_HEIGHT = 76;
+const GRID_DAG_COLUMN_GAP = 36;
+const GRID_DAG_ROW_GAP = 16;
+/** Elbow edge between two grid nodes: horizontal stubs, then a vertical run. */
+function gridEdgePath(from, to) {
+    const x1 = from.x + from.width;
+    const y1 = from.y + from.height / 2;
+    const x2 = to.x;
+    const y2 = to.y + to.height / 2;
+    // Forward edge: step right, run down the lane, step into the target edge.
+    if (x2 > x1 + 24) {
+        const lane = y1 + (y2 - y1) / 2;
+        return `M${x1} ${y1}L${x1 + 12} ${y1}L${x1 + 12} ${lane}L${x2 - 12} ${lane}L${x2 - 12} ${y2}L${x2} ${y2}`;
+    }
+    // Same column, or wrapped to an earlier column: drop into the gutter below
+    // this row, cross to the target column, then enter its top edge.
+    const lane = from.y + from.height + (to.y > from.y + from.height ? 0 : 8) / 2;
+    const entry = to.x + to.width / 2;
+    return `M${x1} ${y1}L${x1 + 12} ${y1}L${x1 + 12} ${lane}L${entry} ${lane}L${entry} ${to.y}`;
+}
+/**
+ * Lay tasks out on a fixed column grid in ARRAY ORDER (creation order).
+ *
+ * Task 1 lands in row 1 column 1, task 5 in row 1 column 5, task 6 wraps to
+ * row 2 column 1. Edges are emitted ONLY for a declared dependency whose
+ * source is also on the grid, so independent tasks stay unconnected.
+ * @param tasks - team tasks in creation order.
+ * @param options - column count and node geometry.
+ * @returns geometry plus the per-node column/row/x/y and the edges to draw.
+ */
+export function gridDagLayout(tasks, options = {}) {
+    const columns = Math.max(1, Math.floor(options.columns ?? GRID_DAG_COLUMNS));
+    const nodeWidth = options.nodeWidth ?? GRID_DAG_NODE_WIDTH;
+    const nodeHeight = options.nodeHeight ?? GRID_DAG_NODE_HEIGHT;
+    const columnGap = options.columnGap ?? GRID_DAG_COLUMN_GAP;
+    const rowGap = options.rowGap ?? GRID_DAG_ROW_GAP;
+    const nodes = tasks.map((task, index) => ({
+        task,
+        column: index % columns,
+        row: Math.floor(index / columns),
+        x: (index % columns) * (nodeWidth + columnGap),
+        y: Math.floor(index / columns) * (nodeHeight + rowGap),
+        width: nodeWidth,
+        height: nodeHeight,
+    }));
+    const positioned = new Map(nodes.map((node) => [node.task.id, node]));
+    const edges = [];
+    for (const node of nodes) {
+        for (const dependency of node.task.dependencies) {
+            const source = positioned.get(dependency);
+            if (source === undefined || source === node)
+                continue;
+            edges.push({ from: dependency, to: node.task.id, path: gridEdgePath(source, node) });
+        }
+    }
+    const usedColumns = Math.min(tasks.length, columns);
+    const rows = Math.ceil(tasks.length / columns);
+    return {
+        width: tasks.length === 0 ? 0 : usedColumns * nodeWidth + Math.max(0, usedColumns - 1) * columnGap,
+        height: tasks.length === 0 ? 0 : rows * nodeHeight + Math.max(0, rows - 1) * rowGap,
+        columns,
+        nodes,
+        edges,
+    };
+}
+/** Overall-progress window: three rows of twenty chips. */
+export const PROGRESS_ROWS = 3;
+export const PROGRESS_COLUMNS = 20;
+/** Task order inside the window; 'newest' keeps creation order, 'status' groups by state. */
+const PROGRESS_STATUS_WEIGHT = {
+    in_progress: 0,
+    claimed: 1,
+    pending: 2,
+    failed: 3,
+    cancelled: 4,
+    completed: 5,
+};
+/**
+ * Slice the newest N tasks (N = rows x columns) for the Overall progress grid.
+ *
+ * The slice keeps creation order ascending, so the newest task sits in the
+ * LAST cell of row 3, exactly where the round-26 brief puts it.
+ * @param tasks - team tasks in creation order, oldest first.
+ * @param options - rows, columns and whether the caller expanded to all tasks.
+ * @returns the total, how many are shown, how many are hidden, and the slice.
+ */
+export function progressWindow(tasks, options = {}) {
+    const rows = Math.max(1, Math.floor(options.rows ?? PROGRESS_ROWS));
+    const columns = Math.max(1, Math.floor(options.columns ?? PROGRESS_COLUMNS));
+    const capacity = rows * columns;
+    const total = tasks.length;
+    const showAll = options.expanded === true || options.showAll === true;
+    const shown = showAll ? total : Math.min(total, capacity);
+    return { total, shown, hidden: total - shown, tasks: tasks.slice(total - shown) };
+}
+/**
+ * Order the SAME set of tasks for display. 'newest' is creation order
+ * (oldest first, newest last); 'status' groups by state, stable within a group.
+ * @param tasks - tasks already sliced by progressWindow.
+ * @param mode - 'newest' (default) or 'status'.
+ */
+export function sortProgressTasks(tasks, mode = 'newest') {
+    if (mode !== 'status')
+        return tasks.slice();
+    return tasks
+        .map((task, index) => ({ task, index, weight: PROGRESS_STATUS_WEIGHT[task.status] ?? 6 }))
+        .sort((left, right) => left.weight - right.weight || left.index - right.index)
+        .map((entry) => entry.task);
+}
+/** Member bucket for the roster strip: running, asleep, or never activated. */
+export function memberActivityBucket(member, tasks = []) {
+    if (memberIsRunning(member, tasks))
+        return 'running';
+    if (member.id !== '' || member.status === 'removed')
+        return 'asleep';
+    return 'never';
+}
+/**
+ * Sort the member strip running -> asleep -> never activated, most recently
+ * woken first inside each bucket, roster order when no wake stamp exists.
+ * @param members - delegation roster in snapshot order.
+ * @param recency - Map (or plain object) of member name -> wake sequence number.
+ * @param rosterOrder - base order from orderDelegationMembers; members order when absent.
+ * @param tasks - team tasks, used to treat an assigned member as running.
+ */
+export function orderedMembersByRecency(members, recency, rosterOrder, tasks = []) {
+    const base = Array.isArray(rosterOrder) && rosterOrder.length === members.length
+        ? rosterOrder.slice()
+        : members.slice();
+    const stampOf = (member) => {
+        if (recency instanceof Map)
+            return recency.get(member.name);
+        return recency?.[member.name];
+    };
+    const buckets = { running: [], asleep: [], never: [] };
+    base.forEach((member, index) => {
+        const bucket = memberActivityBucket(member, tasks);
+        buckets[bucket].push({ member, index, stamp: stampOf(member) });
+    });
+    const byWake = (left, right) => {
+        const leftStamp = typeof left.stamp === 'number' ? left.stamp : -1;
+        const rightStamp = typeof right.stamp === 'number' ? right.stamp : -1;
+        return rightStamp - leftStamp || left.index - right.index;
+    };
+    buckets.running.sort(byWake);
+    buckets.asleep.sort(byWake);
+    return [...buckets.running, ...buckets.asleep, ...buckets.never].map((entry) => entry.member);
+}

@@ -326,3 +326,18 @@ Luật rút ra (đã ghi `docs/log/CHECK.md`):
 **Vá** (commit `0884713`): `.gitignore` chỉ ignore 2 OUTPUT (`build/client.js`, `build/client.js.map`); toàn bộ script + test-load.html nay được track. Kiểm: `git check-ignore -v packages/dsh-agent-teams/build/build.mjs` ⇒ exit 1 (không bị ignore).
 
 **Luật rút ra**: artefact công bố phải đi kèm công cụ sinh ra nó; trước khi công bố một bộ byte, chạy `git ls-files <thư mục sinh ra artefact>` để chắc script sinh artefact cũng nằm trong đó.
+
+### BUG-030 · `agent_teams_delete` / `agent_teams_halt` để lại state chết dở trên host DSH 0.2.2-rc.3 (high, **FIXED** 2026-11-16)
+
+**Hiện tượng** (tái hiện thật trên team `smoke-test-5`, plugin `@nami/dsh-agent-teams` 0.2.0-dev.2): gọi `agent_teams_delete` → `agent-teams: unsupported Harness subagent contract (missing targeted child drain); use an explicitly tested Harness version and a coherent dependency installation`. 5 member đã bị mark `removed` và ghi xuống `team.json`, nhưng `phase` vẫn `running`, thư mục `.agent-teams/smoke-test-5` không được archive ⇒ không tạo được team mới (`you already lead team "smoke-test-5"`). `agent_teams_halt` dùng cùng hàm nên hỏng y hệt.
+
+**Nguyên nhân** (`file:line` trước khi vá):
+- `lib/tools.js:2763` handler `agent_teams_delete`: trong `withTeamLock` mark mọi member `removed`, `writeTeam`, `recordRetiredMemberIds`, RỒI MỚI gọi `stopTeamMemberActivations` (`lib/tools.js:396-404`) → `drainMemberChildren` (`lib/harness-compat.js:531-535`) → `host.drainChildren ?? host.drainContinuableChildren` không còn tồn tại trên host 0.2.2 ⇒ `unsupported(...)` throw. Throw SAU mutate ⇒ `archiveTeamDir` (`lib/tools.js:2812`, định nghĩa `lib/state.js:1155`) không bao giờ chạy.
+- `haltTeamWork` (`lib/tools.js:405`) cũng dừng ở giữa đường: đã cancel task + set `halted` rồi mới gọi drain.
+- Host 0.2.2 chỉ còn `ctx.subagents.manager`: `resident` (Map sessionId → activation), `dispose(activation)`, `rootOf(caller)`. `manager.drainDescendants(roots)` nhận ROOT và đóng CẢ CÂY nên không dùng được để dừng đúng vài id.
+
+**Vá**: xem HANDLE-012. `drainMemberChildren` giữ nguyên nhánh legacy và thêm nhánh tree manager (dispose đúng id, kiểm `activation.root === rootOf(parent)`, gom lỗi teardown); thêm preflight `assertMemberStopSupported` gọi TRƯỚC mọi mutate ở delete/halt; delete luôn archive kể cả khi stop lỗi rồi mới ném lỗi.
+
+**Kiểm**: `node --test packages/dsh-agent-teams/tests/t164-drain-targeted.mjs` → **11/11 PASS, exit 0** (legacy drain · tree dispose đúng id · UNAUTHORIZED khi sai cây · teardown lỗi vẫn dispose hết rồi aggregate · host không hỗ trợ → preflight throw trước mutate · delete archive đúng · halt ghi `halted` + drain). `node --check` cả 2 tệp: exit 0.
+
+**Trạng thái**: **VERIFIED** (2026-11-16T19:09Z, E2E sau deploy). Bản vá đã được chép vào bản đang cài `C:\Users\thang\.dsh\profiles\desktop\node_modules\@nami\dsh-agent-teams\lib\` (backup `.backup-nami-20261116-1851`) và nạp lại bằng `plugin_manager` `set_plugin` trên entry `include:agent-teams` (HMR bỏ qua `node_modules` nên sửa tệp không tự nạp — xem HANDLE-012). Chuỗi thật trên host 0.2.2-rc.3: `agent_teams_delete` → **`Team "smoke-test-5" ended and archived.`** (trước vá: `unsupported ... missing targeted child drain`), thư mục active `.agent-teams/smoke-test-5` biến mất, `archive/smoke-test-5/team.json` 120 718 B + `inbox/captain.jsonl` 9 858 B còn nguyên; sau đó `agent_teams_create` team nháp `reload-check` **tạo được** (trước vá bị chặn `you already lead team "smoke-test-5"`) rồi `agent_teams_delete` → archived. Không còn trạng thái "members removed + phase running".

@@ -884,3 +884,66 @@ Các vòng trước đột biến SẢN PHẨM rồi xem cổng có đỏ. Lư�
 - Lỗi của captain khi viết: lần đầu ghi '74 suite' theo con số cũ của báo cáo ⇒ sau khi đo lại phải sửa 2 chỗ. Bài học lặp lại lần thứ ba: mọi con số vào tài liệu phải đo tại thời điểm viết.
 - Bảng markdown trong README được kiểm bằng máy (đếm `|` chưa escape theo từng bảng): 0 bảng lệch cột.
 - `.gitignore`: thêm `out/` — thư mục scratch `out/portrait-smile/` (22 tệp, ảnh 5 MB) không thuộc plugin và không được commit; ignore chứ KHÔNG xoá.
+
+## Vòng 26 (phần 5) — t12 (kiem-thu): kiểm thử độc lập fix t11 — drain đúng id trên host 0.2.2 + preflight trước mutate
+
+**Phạm vi**: chỉ thêm `packages/dsh-agent-teams/tests/t164-verify-independent.mjs` + ghi `docs/log/TEST.md`, `docs/log/CHECK.md`. Không sửa `lib/*.js` của dev, không sửa `tests/t164-drain-targeted.mjs`, không commit/push, không publish, không đụng profile desktop.
+
+**Thay đổi cần kiểm** (đọc từ `git diff`, không tin báo cáo): `lib/harness-compat.js:540-601` (thêm `hasTargetedChildDrain`, export `assertMemberStopSupported`, nhánh tree-manager trong `drainMemberChildren`); `lib/tools.js:1` (import), `:408` (preflight trong `haltTeamWork`), `:2787` (preflight đầu `execute` của `agent_teams_delete`), `:2808-2840` (stop bọc `try/catch` → archive luôn chạy → `AggregateError` nếu archive cũng lỗi, ngược lại ném lại `stopError`).
+
+| # | Tiêu chí | Cách chứng minh (suite riêng, không copy test dev) | Kết quả |
+|---|---|---|---|
+| V1 | Chạy lại đúng 3 verify command của t11 | `node --check lib/harness-compat.js` · `node --check lib/tools.js` · `node --test tests/t164-drain-targeted.mjs` | **PASS** — exit 0 / 0 / 0; suite dev **11/11** |
+| V2 | Host 0.2.2 (không `drainChildren`) dispose đúng id | A/B: `Proxy` + Map `resident` giả; assert danh sách dispose = đúng id resident theo thứ tự yêu cầu, id vắng bỏ qua, id cây khác → `UNAUTHORIZED` và **0 dispose** trước đó | **PASS** — `t164-verify-independent.mjs` 18/18, exit 0 |
+| V3 | Preflight chặn TRƯỚC mutate (spy: không write/state nào trước khi throw) | C2 `Proxy` ghi 0 write, 0 lời gọi hàm; D1/D3 snapshot đệ quy `sha256` **toàn workspace** trước==sau khi `delete`/`halt` bị từ chối; D2 đối chứng host đủ khả năng + thiếu caller ⇒ lỗi `require a calling agent` | **PASS** — không tệp nào đổi, không `archive/`, `captain.cancel()`=0, `halted` chưa ghi, task chưa cancel |
+| V4 | Nhánh legacy không đổi hành vi | A1 (`drainChildren` gọi đúng 1 lần với cùng `parent` + `['c1','c2']`; `rootOf`/`dispose` **không bị đọc**), A2 (host có cả 2 đường vẫn đi legacy), A3 (`drainContinuableChildren`), A4 (ids rỗng vẫn chuyển tiếp) | **PASS** |
+| V5 | Phạm vi thay đổi | `git diff --stat` (8 tệp, 314+49) + `git status --porcelain` + mtime từng tệp | **PASS có ghi chú** — cây làm việc đã bẩn từ trước; xem "Phạm vi" bên dưới |
+| V6 | Kết luận PASS/FAIL kèm bằng chứng | tổng hợp | **PASS** (kèm 3 quan sát LOW + 2 điểm chưa chứng minh) |
+
+**Bằng chứng thô (chạy thật, 2026-11-16T18:45–18:52Z)**:
+- `cd packages/dsh-agent-teams && node --check lib/harness-compat.js` → exit **0**; `node --check lib/tools.js` → exit **0**.
+- `node --test tests/t164-drain-targeted.mjs` → `tests 11 / pass 11 / fail 0`, exit **0**.
+- `node --test tests/t164-verify-independent.mjs` → `tests 18 / pass 18 / fail 0`, exit **0** (A1–A4, B1–B7, C1–C3, D1–D4).
+- `git diff --stat` → `8 files changed, 314 insertions(+), 49 deletions(-)`; `git status --porcelain` → 8 tệp `M` + 5 mục `??` (`dist/plugins/`, `dist/vong-27/`, `plugins/`, `tests/t164-drain-targeted.mjs`, `tests/t164-verify-independent.mjs`).
+- Phạm vi: **cửa sổ t11** = mtime `18:42:25`→`18:45:19` chỉ gồm `lib/harness-compat.js`, `lib/tools.js`, `tests/t164-drain-targeted.mjs`, `docs/log/ACTIVITY.md` (18:44:59), `docs/log/BUG.md` (18:44:42), `docs/log/HANDLE.md` (18:44:53) ⇒ đúng "2 lib + 1 test + 3 log". Các tệp bẩn còn lại **già hơn t11**: `docs/audit/findings-register.md` (2026-11-01T21:12:20), `tools/check-findings.mjs` (2026-11-01T21:11:13), `packages/dsh-agent-teams/package.json` (2026-11-15T11:47:15, bump `0.2.0-dev.0`→`0.2.0-dev.2`), `dist/plugins/`, `dist/vong-27/`, `plugins/` ⇒ **không phải drift của t11**, nhưng `git diff --stat` cộng dồn nên không tự nó chứng minh được phạm vi; đây là lý do V5 chỉ đạt "PASS có ghi chú".
+
+**Quan sát cho audit soi (không phải FAIL của t11)**:
+1. **LOW** — `packages/dsh-agent-teams/lib/types/harness-compat.d.ts:173` khai `drainMemberChildren` nhưng **không** khai `assertMemberStopSupported` (đã export thật ở `lib/harness-compat.js:557`), nên type surface thiếu; HANDLE-012 đã ghi đây là ngoài inScope của t11 ⇒ cần card riêng nếu có cổng `tsc`.
+2. **LOW** — `lib/harness-compat.js:577-585`: id **trùng lặp** trong `ids` ⇒ `manager.dispose` được gọi 2 lần trên cùng activation (test B7 pin hành vi này). An toàn với caller hiện tại vì `stopTeamMemberActivations` (`lib/tools.js:396-404`) truyền id member duy nhất, nhưng nên dedupe hoặc ghi rõ hợp đồng nếu sau này có caller khác.
+3. **INFO** — `assertMemberStopSupported(undefined)` / `(null)` ném `TypeError: Cannot read properties of undefined (reading 'drainChildren')` thay vì lỗi `unsupported` có thông điệp rõ. Không xảy ra khi `ctx.subagents` tồn tại; chỉ là chẩn đoán kém khi host sai cấu hình.
+
+**Chưa chứng minh được trong lượt này (phải nói rõ, không được suy ra PASS)**:
+- **Chưa E2E trên host 0.2.2-rc.3 thật**: `agent_teams_delete` / `agent_teams_halt` chỉ captain gọi được, và phiên này chạy trên team smoke-test-5 đang là dữ liệu thật của user ⇒ **captain phải chạy 1 lần** `agent_teams_delete` (hoặc `halt`) trên một team nháp sau khi deploy, rồi xác nhận: (a) không còn `unsupported ... missing targeted child drain`; (b) thư mục `.agent-teams/<team>` biến mất và có `archive/<team>/team.json`; (c) hành vi khớp `lib/harness-compat.js:562-601`.
+- **Chưa chạy cổng `tsc`/type gate** cho quan sát 1 (chưa xác định được bộ lệnh type gate hiện hành của repo).
+- Toàn bộ chứng minh là host **giả lập theo shape đo được** (`rootOf`, `manager.resident` Map, `manager.dispose`), không phải host thật; nếu 0.2.2-rc.3 đổi shape lần nữa thì `hasTargetedChildDrain` sẽ trả `false` và preflight sẽ chặn sạch (đúng hướng an toàn) — nhưng đó vẫn là "chưa hỗ trợ", không phải "đã hỗ trợ".
+
+**Kết luận t12: PASS** (không nới tiêu chí). Fix t11 làm đúng thứ nó tuyên bố: legacy nguyên vẹn, host 0.2.2 dừng đúng id và từ chối id ngoài cây trước khi dispose, preflight chặn trước mọi mutate ở cả `delete` và `halt`, và archive không còn bị chặn bởi lỗi stop. Điều kiện còn lại là E2E phía captain như liệt kê ở trên.
+
+## Vòng 26 (phần 7) — E2E sau deploy trên host thật (captain, 2026-11-16T19:09Z)
+
+| # | Việc | Cách làm | Kết quả |
+|---|---|---|---|
+| E1 | Nạp bản vá vào plugin đang cài | `cp lib/harness-compat.js lib/tools.js` → `C:\Users\thang\.dsh\profiles\desktop\node_modules\@nami\dsh-agent-teams\lib\`; backup `.backup-nami-20261116-1851`; `node --check` ×2; `diff -q` 2 cặp | **PASS** — exit 0 ×2, `diff` im lặng (khớp byte) |
+| E2 | Tìm đường reload | Đọc `@deepseek-ai/dsh-hmr`: `loadDependencies` bỏ `node_modules` (:561-567), `isExcluded` (:983) ⇒ sửa tệp không tự reload. `plugin_manager list_plugins` → entry `include:agent-teams` (moduleName `@nami/dsh-agent-teams`, patchId `agent-teams`, fiber `active`) | **PASS** — entryId đúng là `include:agent-teams`, không phải `agent-teams` |
+| E3 | Toggle để nạp lại | `set_plugin include:agent-teams enabled=false` → `enabled=true` | **PASS** — `"application":"applied"` cả hai lượt, `"changed":true` |
+| E4 | E2E delete trên team kẹt | `agent_teams_delete` cho `smoke-test-5` (13 member `removed` sau reload, 13 task `completed`) | **PASS** — `Team "smoke-test-5" ended and archived.`; không còn thông điệp `unsupported ... missing targeted child drain` |
+| E5 | Kiểm đĩa sau delete | `ls -la .agent-teams .agent-teams/archive` (workspace `E:\Project\Son Thuy`) | **PASS** — active dir biến mất; `archive/smoke-test-5/team.json` 120 718 B + `inbox/captain.jsonl` 9 858 B; còn `retired-members.json` (13 id) |
+| E6 | Tạo lại team sau khi gỡ kẹt | `agent_teams_create reload-check` (approval automatic, 0 member) rồi `agent_teams_delete` | **PASS** — create OK (trước vá: `you already lead team "smoke-test-5"`), delete → archived, `archive/reload-check/` tồn tại |
+
+**Kết luận**: bug BUG-030 **FIXED → VERIFIED** bằng chứng thật, không còn suy luận từ host giả lập. Backlog audit t13 (F1 `recordRetiredMemberIds` ngoài vùng archive, F2 ném lại `stopError` thô, F3 preflight chưa phủ `remove_member`/revoke/orphan, F4 thiếu declare `.d.ts`) vẫn mở — xem `docs/log/AUDIT.md:456-482`.
+
+## Vòng 31 — bài học đo (t164..t170)
+
+1. **`process.execPath` trong `run_code` KHÔNG phải node** — nó là `...\DeepSeek Harness.exe` (Electron). `spawnSync(process.execPath, [test])` trả **EXIT 0 giả** và stderr đầy `Gpu Cache Creation failed`; lần đầu tôi kết luận sai `t98 --strict` xanh. Node thật: `C:\Users\thang\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe` (lấy từ `load_workspace_dependencies`). Mọi phép chấm phải dùng đường dẫn này.
+2. **Tool `bash`/`pwsh` của session hỏng** — `WSL (14 - Relay) ERROR: CreateProcessCommon:818: execvpe(/bin/bash) failed`. Dùng `node:child_process.execFileSync('git'|'tar', …)` trực tiếp; `tar -tzf/-xzOf/-xzf` của Windows vẫn chạy.
+3. **Board chặn takeover khi dependency chưa xong** — `t169` depends `t166` (failed) nên `reassign_task(t169,'captain')` bị từ chối `blocked by unfinished dependencies`. Muốn đóng task con phải đóng task cha trước; với card failed nhưng thực chất đã đạt, captain takeover rồi `completed` kèm `acceptanceResults` ĐÚNG NGUYÊN VĂN từng mục của contract (chuỗi khác sẽ bị từ chối).
+4. **`kind=repair` đòi `sourceFindingIds`** — card sửa lỗi không có finding id phải tạo bằng `kind=implementation`, nếu không bị chặn ở `repair tasks require sourceTaskId and at least one sourceFindingId`.
+5. **Sửa TODO bằng script phải ghi file NGAY trong cùng chương trình** — lần đầu tôi sửa mảng `lines` rồi chỉ in kết quả, không `writeFileSync`, nên lượt sau đọc lại thấy dữ liệu cũ và bảng đếm sai. Quy ước: mỗi lần sửa hàng phải kiểm `(?<!\\)\|` = 7 và `writeFileSync` cùng lượt.
+
+## Vòng 31 (phần 2) — công bố vòng 31 + cài desktop + đóng V31-F1/F2 (t172)
+
+1. **Báo cáo là tài liệu CỘNG DỒN**: sau 26 vòng, `docs/bao-cao-agent-teams.md` có 4 mục cùng tên `### 2.4` (vòng 26/25/23/21), mục §2.3 còn kể chuyện vòng 19 trong khi tiêu đề nói vòng 26. Sửa bằng cách THAY NGUYÊN KHỐI §2.3 (không chèn thêm), đánh dấu các mục cũ `(Lịch sử)`, và giữ lịch sử trong `docs/audit/closure-*.md` + sổ finding. Bài học: mỗi lần mở vòng mới phải kiểm `grep -c '^### 2.4'` — trùng số mục là dấu hiệu tài liệu chưa được thay.
+2. **Audit sinh id mới ⇒ phải đăng ký ngay trong cùng lượt**: `tools/check-findings.mjs` đỏ `missing` 6 id V31-*; thêm 6 hàng, và cổng còn đòi hàng `OPEN` phải kết thúc bằng đúng câu `(không có câu đóng trong tài liệu)` — không có ngoại lệ cho hàng mới.
+3. **Đóng finding bằng câu văn có id, rồi mới đổi trạng thái**: viết câu `V31-F1 ĐÃ ĐÓNG …` trong báo cáo ⇒ cổng báo `REPORT CLOSED-SENTENCE NOT HONOURED` cho tới khi hàng sổ đổi sang `CLOSED` kèm `docs/bao-cao-agent-teams.md:<dòng>`. Thứ tự đúng: câu đóng → đo lại cổng → đổi hàng.
+4. **`git add` theo danh sách dài có lúc trả exit 0 mà index rỗng** (lần đầu 18 đường dẫn ⇒ staged=0). Phải kiểm `git status --short` sau mỗi lần add và add lại theo nhóm nhỏ; đừng tin exit code.
+5. **`dist/backup-*.tgz` KHÔNG bị `.gitignore`** ⇒ trước khi commit phải `git check-ignore -v` từng artefact lớn; bản sao dev.7 (2,5 MB) cố ý để ngoài repo.

@@ -2,7 +2,7 @@
 
 > File sinh tu dong boi `node tools/dependency-report.mjs`. KHONG sua tay: sua du lieu goc roi chay lai.
 > Nguon: `.agent-teams/nami-agent-teams/team.json` (canh that) + `docs/provenance-tasks.json` (canh provenance).
-> Sinh luc: 2026-11-01T13:50:21.140Z · pha doi: **running** · 162 task / 15 member.
+> Sinh luc: 2026-12-05T14:30:20.098Z · pha doi: **running** · 172 task / 15 member.
 
 ## 1. Cach doc
 
@@ -22,15 +22,18 @@ flowchart LR
     t57["t57<br/>✅ completed<br/>dev-ui-goat"]
     t128["t128<br/>✅ completed<br/>dev-ui-goat"]
     t140["t140<br/>✅ completed<br/>dev-build-flash"]
-    t141["t141<br/>❌ failed<br/>audit-goat"]
+    t141["t141<br/>⛔ cancelled<br/>captain"]
     t144["t144<br/>✅ completed<br/>audit-goat"]
     t152["t152<br/>✅ completed<br/>audit-goat"]
     t156["t156<br/>✅ completed<br/>dev-runtime-goat"]
     t158["t158<br/>✅ completed<br/>audit-goat"]
-    t159["t159<br/>❌ failed<br/>dev-runtime-goat"]
+    t159["t159<br/>⛔ cancelled<br/>captain"]
     t160["t160<br/>✅ completed<br/>dev-runtime-goat"]
     t161["t161<br/>✅ completed<br/>audit-goat"]
     t162["t162<br/>✅ completed<br/>audit-goat"]
+    t163["t163<br/>✅ completed<br/>audit-goat"]
+    t164["t164<br/>✅ completed<br/>audit-goat"]
+    t165["t165<br/>✅ completed<br/>dev-ui-goat"]
   end
   subgraph W1["Song 1"]
     direction TB
@@ -46,6 +49,7 @@ flowchart LR
     t153["t153<br/>✅ completed<br/>dev-runtime-goat"]
     t154["t154<br/>✅ completed<br/>kiem-thu-goat"]
     t157["t157<br/>✅ completed<br/>dev-build-flash"]
+    t166["t166<br/>✅ completed<br/>captain"]
   end
   subgraph W2["Song 2"]
     direction TB
@@ -54,7 +58,9 @@ flowchart LR
     t130["t130<br/>✅ completed<br/>dev-build-flash"]
     t142["t142<br/>✅ completed<br/>dev-ui-goat"]
     t148["t148<br/>✅ completed<br/>dev-ui-goat"]
-    t155["t155<br/>❌ failed<br/>dev-runtime-goat"]
+    t155["t155<br/>⛔ cancelled<br/>captain"]
+    t167["t167<br/>⛔ cancelled<br/>captain"]
+    t169["t169<br/>✅ completed<br/>captain"]
   end
   subgraph W3["Song 3"]
     direction TB
@@ -69,6 +75,8 @@ flowchart LR
     t143["t143<br/>✅ completed<br/>dev-build-flash"]
     t149["t149<br/>✅ completed<br/>dev-build-flash"]
     t150["t150<br/>✅ completed<br/>dev-ui-goat"]
+    t168["t168<br/>⛔ cancelled<br/>audit-goat"]
+    t170["t170<br/>✅ completed<br/>dev-build-flash"]
   end
   subgraph W4["Song 4"]
     direction TB
@@ -80,11 +88,13 @@ flowchart LR
     t133["t133<br/>✅ completed<br/>kiem-thu-goat"]
     t134["t134<br/>✅ completed<br/>dev-build-flash"]
     t151["t151<br/>✅ completed<br/>dev-build-flash"]
+    t171["t171<br/>✅ completed<br/>audit-goat"]
   end
   subgraph W5["Song 5"]
     direction TB
     t19["t19<br/>✅ completed<br/>audit-kimi"]
     t135["t135<br/>✅ completed<br/>dev-build-flash"]
+    t172["t172<br/>✅ completed<br/>dev-ui-goat"]
   end
   subgraph W6["Song 6"]
     direction TB
@@ -475,6 +485,14 @@ flowchart LR
   t152 --> t154
   t154 --> t155
   t156 --> t157
+  t165 --> t166
+  t166 --> t167
+  t167 --> t168
+  t166 --> t169
+  t166 --> t170
+  t169 --> t170
+  t170 --> t171
+  t171 --> t172
   t3 -.->|rework| t14
   t4 -.->|follow-up| t15
   t4 -.->|rework| t16
@@ -626,6 +644,9 @@ flowchart LR
   t136 -.->|repair| t137
   t137 -.->|follow-up| t138
   t128 -.->|repair| t139
+  t166 -.->|repair| t169
+  t169 -.->|pack| t170
+  t170 -.->|proof| t171
 ```
 
 ## 2. Bang theo song (thu tu thi cong)
@@ -637,15 +658,18 @@ flowchart LR
 | 0 | t57 | ✅ completed | dev-ui-goat | — | — |
 | 0 | t128 | ✅ completed | dev-ui-goat | — | — |
 | 0 | t140 | ✅ completed | dev-build-flash | — | — |
-| 0 | t141 | ❌ failed | audit-goat | — | — |
+| 0 | t141 | ⛔ cancelled | captain | — | — |
 | 0 | t144 | ✅ completed | audit-goat | — | — |
 | 0 | t152 | ✅ completed | audit-goat | — | — |
 | 0 | t156 | ✅ completed | dev-runtime-goat | — | — |
 | 0 | t158 | ✅ completed | audit-goat | — | — |
-| 0 | t159 | ❌ failed | dev-runtime-goat | — | — |
+| 0 | t159 | ⛔ cancelled | captain | — | — |
 | 0 | t160 | ✅ completed | dev-runtime-goat | — | — |
 | 0 | t161 | ✅ completed | audit-goat | — | — |
 | 0 | t162 | ✅ completed | audit-goat | — | — |
+| 0 | t163 | ✅ completed | audit-goat | — | — |
+| 0 | t164 | ✅ completed | audit-goat | — | — |
+| 0 | t165 | ✅ completed | dev-ui-goat | — | — |
 | 1 | t2 | ✅ completed | nghien-cuu | t1 | — |
 | 1 | t5 | ✅ completed | kiem-thu | t1 | — |
 | 1 | t22 | ✅ completed | dev-tools-flash | t9 | — |
@@ -658,12 +682,15 @@ flowchart LR
 | 1 | t153 | ✅ completed | dev-runtime-goat | t152 | — |
 | 1 | t154 | ✅ completed | kiem-thu-goat | t152 | — |
 | 1 | t157 | ✅ completed | dev-build-flash | t156 | — |
+| 1 | t166 | ✅ completed | captain | t165 | — |
 | 2 | t3 | ✅ completed | dev-runtime-flash | t2 | — |
 | 2 | t4 | ✅ completed | dev-tools-flash | t2 | — |
 | 2 | t130 | ✅ completed | dev-build-flash | t129 | t129 (pack) |
 | 2 | t142 | ✅ completed | dev-ui-goat | t139 | — |
 | 2 | t148 | ✅ completed | dev-ui-goat | t147 | — |
-| 2 | t155 | ❌ failed | dev-runtime-goat | t154 | — |
+| 2 | t155 | ⛔ cancelled | captain | t154 | — |
+| 2 | t167 | ⛔ cancelled | captain | t166 | — |
+| 2 | t169 | ✅ completed | captain | t166 | t166 (repair) |
 | 3 | t6 | ✅ completed | audit-kimi | t3, t4 | — |
 | 3 | t10 | ✅ completed | dev-ui-goat | t4, t9 | t22 (rework) |
 | 3 | t14 | ✅ completed | dev-runtime-flash | — | t3 (rework) |
@@ -675,6 +702,8 @@ flowchart LR
 | 3 | t143 | ✅ completed | dev-build-flash | t142 | — |
 | 3 | t149 | ✅ completed | dev-build-flash | t148 | — |
 | 3 | t150 | ✅ completed | dev-ui-goat | t148 | — |
+| 3 | t168 | ⛔ cancelled | audit-goat | t167 | — |
+| 3 | t170 | ✅ completed | dev-build-flash | t166, t169 | t169 (pack) |
 | 4 | t7 | ✅ completed | nghien-cuu | t6 | — |
 | 4 | t8 | ✅ completed | dev-tools-flash | t6 | — |
 | 4 | t17 | ✅ completed | dev-runtime-flash | — | t15 (follow-up) |
@@ -683,8 +712,10 @@ flowchart LR
 | 4 | t133 | ✅ completed | kiem-thu-goat | t132 | t132 (repair) |
 | 4 | t134 | ✅ completed | dev-build-flash | t131 | t131 (repair) |
 | 4 | t151 | ✅ completed | dev-build-flash | t150 | — |
+| 4 | t171 | ✅ completed | audit-goat | t170 | t170 (proof) |
 | 5 | t19 | ✅ completed | audit-kimi | — | t6 (audit-closure), t7 (audit-closure), t8 (audit-closure) |
 | 5 | t135 | ✅ completed | dev-build-flash | t134 | t134 (pack) |
+| 5 | t172 | ✅ completed | dev-ui-goat | t171 | — |
 | 6 | t11 | ✅ completed | kiem-thu-goat | t10, t18, t19 | — |
 | 6 | t136 | ✅ completed | audit-goat | t135 | t135 (proof) |
 | 7 | t12 | ✅ completed | audit-goat | t11 | — |

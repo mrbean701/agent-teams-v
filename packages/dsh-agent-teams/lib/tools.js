@@ -1,4 +1,4 @@
-import { drainMemberChildren } from "./harness-compat.js";
+import { assertMemberStopSupported, drainMemberChildren } from "./harness-compat.js";
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { join } from 'node:path';
@@ -403,6 +403,9 @@ async function stopTeamMemberActivations(ctx, captain, members, signal) {
     await drainMemberChildren(ctx.subagents, captain, memberIds);
 }
 export async function haltTeamWork(input) {
+    // Refuse before persisting `halted`: without a targeted stop every child
+    // activation would survive a halt that already rewrote the team record.
+    assertMemberStopSupported(input.ctx.subagents);
     const halted = await withTeamLock(teamLockKey(input.stateRoot, input.teamId), async () => {
         const fresh = await requireFreshCaptainTeam(input.ctx, input.stateRoot, input.teamId, input.captain.id);
         if (fresh.halted === true) {
@@ -2778,6 +2781,10 @@ export function registerAgentTeamsTools(ctx, config) {
                 }],
         },
         async execute(_args, exec) {
+            // Refuse before the roster is rewritten: a host that cannot drain the
+            // members must not persist "members removed" while the team keeps
+            // running (that state used to be unrecoverable).
+            assertMemberStopSupported(ctx.subagents);
             const captain = requireCaptain(exec);
             const workspace = workspaceOf(captain);
             const stateRoot = stateRootOf(workspace, config);
@@ -2801,16 +2808,34 @@ export function registerAgentTeamsTools(ctx, config) {
                 return roster;
             });
             await recordRetiredMemberIds(stateRoot, members.map(member => member.id));
-            await stopTeamMemberActivations(ctx, await memberOperationParent(ctx, team, captain), members, exec.signal);
-            await withTeamLock(teamLockKey(stateRoot, team.id), async () => {
-                const fresh = await requireFreshCaptainTeam(ctx, stateRoot, team.id, captain.id);
-                appendTeamEvent(ctx, captainSessionOf(ctx, fresh.captainSessionId, captain.session), 'agent-teams/team-deleted', {
-                    teamId: fresh.id,
+            // Stop before archiving, but never let a teardown failure strand the
+            // half-removed team: archive regardless (it is the only way out of the
+            // "members removed, phase running" state), then surface the stop error.
+            let stopError;
+            try {
+                await stopTeamMemberActivations(ctx, await memberOperationParent(ctx, team, captain), members, exec.signal);
+            }
+            catch (error) {
+                stopError = error;
+            }
+            try {
+                await withTeamLock(teamLockKey(stateRoot, team.id), async () => {
+                    const fresh = await requireFreshCaptainTeam(ctx, stateRoot, team.id, captain.id);
+                    appendTeamEvent(ctx, captainSessionOf(ctx, fresh.captainSessionId, captain.session), 'agent-teams/team-deleted', {
+                        teamId: fresh.id,
+                    });
+                    // Archive, not delete: tasks (with their dependency graph) and the
+                    // mailboxes stay on disk for later review and dependency rebuilds.
+                    await archiveTeamDir(stateRoot, fresh.id);
                 });
-                // Archive, not delete: tasks (with their dependency graph) and the
-                // mailboxes stay on disk for later review and dependency rebuilds.
-                await archiveTeamDir(stateRoot, fresh.id);
-            });
+            }
+            catch (archiveError) {
+                if (stopError === undefined)
+                    throw archiveError;
+                throw new AggregateError([stopError, archiveError], `failed to stop the members of "${team.name}" and archive the team`);
+            }
+            if (stopError !== undefined)
+                throw stopError;
             return { deleted: true, team_name: team.name };
         },
     }));

@@ -643,3 +643,53 @@ Lý do mở: toàn bộ 19 vòng dogfood đều nạp plugin qua **symlink tới
 | 5 | Viết lại README | 50 dòng/2 572 B → **234 dòng/20 524 B**; số liệu đo lại (`sweep --list --root tests` = 75 suite: 9 LIVE + 8 pack + 49 fast, 12 LEGACY; toàn bộ 85 suite; `tests/*.mjs` 75; package 10; `lib/**` 38 tệp/1 147 093 B); bảng markdown kiểm bằng máy: 0 lệch cột |
 | 6 | `.gitignore` | thêm `out/` (scratch `out/portrait-smile/` 22 tệp, ảnh 5 MB — ignore, KHÔNG xoá) |
 | 7 | TODO | thêm hàng t162, đánh VERIFIED cho t161+t162 ⇒ **162 hàng/162 id**, phân bố pipe 7/7 = 162/162; header `VERIFIED=152 · CANCELLED=6 · SUPERSEDED=3 · FAILED=3 · IN_PROGRESS=0 · OPEN=0` |
+
+## 2026-11-16T18:44:26+07:00 — t11 (dev-runtime): port targeted drain sang host 0.2.2 + preflight delete/halt
+
+| # | Việc | Bằng chứng |
+|---|---|---|
+| 1 | Tái hiện lỗi trên team `smoke-test-5` | `agent_teams_delete` → `unsupported Harness subagent contract (missing targeted child drain)`, team kẹt `phase: running` + members `removed` |
+| 2 | Đọc host thật 0.2.2-rc.3 | service `ctx.subagents` KHÔNG có `drainChildren`/`drainContinuableChildren`; manager có `resident` Map + `dispose(activation)` + `rootOf(caller)`; `drainDescendants(roots)` chỉ nhận root nên không dừng được đúng vài id |
+| 3 | Vá `drainMemberChildren` + thêm `assertMemberStopSupported` | `packages/dsh-agent-teams/lib/harness-compat.js:540-601` |
+| 4 | Vá delete (preflight đầu handler; archive luôn chạy rồi mới ném lỗi stop) + halt (preflight trước mutate) | `packages/dsh-agent-teams/lib/tools.js:1`, `:408`, `:2787`, `:2814-2840` |
+| 5 | Viết suite mới | `packages/dsh-agent-teams/tests/t164-drain-targeted.mjs` — 11 ca, fake host thuần Node |
+| 6 | Chạy verify | `node --check lib/harness-compat.js` exit 0 · `node --check lib/tools.js` exit 0 · `node --test tests/t164-drain-targeted.mjs` **11/11 PASS** exit 0 |
+| 7 | Ghi log | BUG-030 (`docs/log/BUG.md`) · HANDLE-012 (`docs/log/HANDLE.md`) · mục này |
+
+## 2026-11-16T19:09:00+07:00 — captain: deploy bản vá + reload plugin + E2E trên host 0.2.2-rc.3
+
+| # | Việc | Bằng chứng |
+|---|---|---|
+| 1 | Chép 2 tệp đã vá vào bản đang cài | `C:\Users\thang\.dsh\profiles\desktop\node_modules\@nami\dsh-agent-teams\lib\{harness-compat,tools}.js`; backup `.backup-nami-20261116-1851`; `node --check` ×2 exit 0; `diff -q` khớp |
+| 2 | Xác định đường reload | `@deepseek-ai/dsh-hmr` bỏ qua `node_modules` (`lib/index.js:561,567,983`) ⇒ sửa tệp không tự nạp; `list_plugins` cho entry `include:agent-teams` (patchId `agent-teams`, khớp `cordis.patch.yml:1614`) |
+| 3 | Nạp lại | `plugin_manager set_plugin include:agent-teams` false→true, cả hai `"application":"applied"` |
+| 4 | E2E delete team kẹt | `agent_teams_delete` → `Team "smoke-test-5" ended and archived.`; `.agent-teams/smoke-test-5` biến mất; `archive/smoke-test-5/team.json` 120 718 B + `inbox/captain.jsonl` 9 858 B |
+| 5 | E2E create→delete | `agent_teams_create reload-check` OK (trước vá bị chặn) → `agent_teams_delete` archived |
+| 6 | Ghi log | `BUG.md` BUG-030 → VERIFIED · `HANDLE.md` HANDLE-012 thêm mục deploy/E2E · `TEST.md` TG-TEST-53 · `CHECK.md` Vòng 26 (phần 7) · mục này · `docs/TODO.md` t165 (VERIFIED) + t166 (OPEN: backlog F1–F4) |
+
+## Vòng 31 — bảng đo captain (trước khi giao t170)
+
+| Phép đo | Lệnh / đối tượng | Kết quả |
+|---|---|---|
+| t98 sau t169 | `node tests/t98-render-coverage.mjs --strict` | EXIT 0 · `fields=114 reached=107 uncovered=0 nested_gaps=0 payload_findings=0 fixture_drift=0 payload_contract_failures=0 allow_listed=7` · 6 control `applies=true` · `roster_mutant_exit=1` |
+| hash t98 | `node:crypto` | `dc929ca90d854bc3…` / 69 983 B |
+| hash tools.js | `node:crypto` | `6a09fcc05d62be4d…` / 222 721 B (KHÔNG đổi bởi t169) |
+| bundle UI | `node:crypto` | `lib/client.js` `71bddb6f…`/269 186 · map `8fa66917…`/425 270 |
+| suite hồi quy | t128 · t10 · t129 · t114 · t113 · t165 | 41/41 · 50/50 · 13/13 · 16/16 · 38/38 · 26 cases GREEN |
+| t164 (sổ finding) | `tools/check-findings.mjs` + `tests/t161-findings-register.mjs` | EXIT 0 · `rows=131 closed=35 open=85 accepted=9 superseded=2` · suite 26/26 |
+| provenance | `tools/dependency-report.mjs` | `tasks=171 realEdges=143 derivedEdges=154 waves=54 problems=0` |
+| board | `agent_teams_status` / `team.json` | t166 completed (attempt 2) · t169 completed · t167/t168 cancelled (superseded) · t170 in_progress · t171 pending |
+
+## Vòng 31 (phần 2) — công bố, cài desktop, đóng V31-F1/F2
+
+| Phép đo | Kết quả |
+| --- | --- |
+| `dist/vong-31/…dev.8.tgz` vs artefact đã chấm | `copyIdentical=true` · `963d75f010e2af1b…ccd75d7` / 2 263 108 B |
+| Cài vào `desktop` | `version=0.2.0-dev.8` · 13/13 hash đóng băng khớp · `isSymlink=false` · `client.js 71bddb6f…/269 186` · `tools.js 6a09fcc0…/222 721` |
+| Bản cũ trên desktop | dev.7 `client.js 7e264b09…/280 804`; sao lưu `dist/backup-desktop-dev7-2026-12-05.tgz` 2 560 145 B |
+| t172 — t165 | 28/28 · `SUMMARY grid_columns=5 cases=28 failed=0 negative_controls=9` |
+| t172 — đối chứng âm tự tay | copy panel+model, `GRID_DAG_COLUMNS 5→4` ⇒ EXIT 1 `the panel grid has 4 columns, expected 5` |
+| t172 — t99 / t128 / t114 | 11/11 · 41/41 · 16/16, tất cả EXIT 0 |
+| Sổ finding | 137 hàng · closed 37 · open 86 · accepted 12 · superseded 2 · `problems=0` |
+| Hồ sơ | TODO 172 hàng (160 VERIFIED) · `tasks=172 realEdges=144 derivedEdges=154 waves=54 problems=0` · `check-doc-paths` 113 đường dẫn/41 link |
+| Telegram | kỳ 52 = messageId **63** |

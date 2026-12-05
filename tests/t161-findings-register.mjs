@@ -184,10 +184,10 @@ test("a17 every OPEN row carries the honest suffix (no row claims a closure it l
 test("a18 POSITIVE report source: a short CLOSED line turns a still-OPEN row red", () => {
   const root = freshRoot("report-positive");
   const before = JSON.parse(run(["--root", root, "--json"]).stdout);
-  fs.appendFileSync(reportPath(root), "\n- V21-F2 CLOSED (t999) — synthetic control line for the t163 gate.\n");
+  fs.appendFileSync(reportPath(root), "\n- V26-F2 CLOSED (t999) — synthetic control line for the t164 gate.\n");
   const r = run(["--root", root]);
   assert.equal(r.code, 1, "the gate must read the new source: " + r.out.slice(0, 400));
-  assert.match(r.out, /REPORT CLOSED-SENTENCE NOT HONOURED: V21-F2 is OPEN/u);
+  assert.match(r.out, /REPORT CLOSED-SENTENCE NOT HONOURED: V26-F2 is OPEN/u);
   const p = JSON.parse(run(["--root", root, "--json"]).stdout);
   assert.equal(p.idsWithClosureWithin80Report, before.idsWithClosureWithin80Report + 1, "the injected line must add exactly one id");
 });
@@ -250,6 +250,44 @@ test("a20 NEGATIVE missing section: deleting 'Đọc sổ này thế nào' turns
   const r = run(["--root", root]);
   assert.equal(r.code, 1);
   assert.match(r.out, /HOW TO READ \(howToRead\): missing section/u);
+});
+
+test("a24 BOUNDARY of the 40-char BEFORE window: 39 chars counts, 45 chars does not", () => {
+  const root = freshRoot("before-window");
+  fs.appendFileSync(reportPath(root), "\n- ĐÓNG" + ".".repeat(39) + "V96-F1\n- ĐÓNG" + ".".repeat(45) + "V96-F2\n");
+  const p = JSON.parse(run(["--root", root, "--json"]).stdout);
+  const named = p.reportNotClosed.map((bad) => bad.id);
+  assert.ok(named.includes("V96-F1"), "a keyword 39 chars before the id must count: " + named.join(","));
+  assert.ok(!named.includes("V96-F2"), "a keyword 45 chars before the id must NOT count: " + named.join(","));
+});
+
+test("a25 NEGATIVE negation: KHÔNG ĐÓNG / chưa đóng never close anything", () => {
+  const root = freshRoot("negation");
+  const before = JSON.parse(run(["--root", root, "--json"]).stdout);
+  fs.appendFileSync(reportPath(root), "\n- KHÔNG ĐÓNG V95-F1\n- chưa đóng V95-F2\n");
+  const r = run(["--root", root]);
+  assert.equal(r.code, 0, "a negated keyword must not close anything: " + r.out.slice(-300));
+  const p = JSON.parse(run(["--root", root, "--json"]).stdout);
+  assert.equal(p.idsWithClosureWithin80Report, before.idsWithClosureWithin80Report);
+  assert.ok(!p.reportNotClosed.some((bad) => bad.id === "V95-F1" || bad.id === "V95-F2"));
+});
+
+test("a26 t164: V21-F2 + V26-F1 are CLOSED with the verbatim report line, V26-F2..F5 stay OPEN", () => {
+  const rows = fs.readFileSync(REAL_REGISTER, "utf8").split(/\r?\n/u).filter(isRow).map(cells);
+  const get = (id) => rows.find((c) => c[0] === id);
+  for (const [id, line, quote] of [["V21-F2", "147", "V21-F2 đã sửa ngay ở §2.1"], ["V26-F1", "104", "ĐÍNH CHÍNH + ĐÓNG V26-F1"]]) {
+    const row = get(id);
+    assert.ok(row, id + " must have a row");
+    assert.equal(row[4], "CLOSED", id + " must be CLOSED, got " + row[4]);
+    assert.ok(row[6].startsWith("docs/bao-cao-agent-teams.md:" + line), id + " must cite line " + line + ": " + row[6].slice(0, 70));
+    assert.ok(row[6].includes(quote), id + " must quote the claim: " + row[6].slice(0, 120));
+  }
+  for (const id of ["V26-F2", "V26-F3", "V26-F4", "V26-F5"]) assert.equal(get(id)[4], "OPEN", id + " has no closure sentence and must stay OPEN");
+  const p = JSON.parse(run(["--json"]).stdout);
+  assert.equal(p.closed, 35, "documented t164 total: 28 + 6 OPEN->CLOSED + 1 SUPERSEDED->CLOSED");
+  assert.equal(p.superseded, 2);
+  assert.ok(p.maxDistanceAfter <= 80 && p.maxDistanceBefore <= 40, "both windows must stay inside their caps");
+  assert.ok(p.keywordHitsAfter > 0 && p.keywordHitsBefore > 0, "both directions must be exercised by the real corpus");
 });
 
 const results = [];

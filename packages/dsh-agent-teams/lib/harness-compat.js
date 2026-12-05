@@ -13,6 +13,52 @@ const hostPromptQueue = Symbol.for('dsh.subagent.queuePrompt');
 // 0.1.5 keeps queueHostSubagentPrompt but replaces its symbol with this
 // delivery-mode-aware implementation (packages/subagent/subagent/src/internal.ts).
 const hostPromptDeliver = Symbol.for('dsh.subagent.deliverPrompt');
+// Harness 0.2.x replaced the symbol-keyed prompt hooks with a subagent tree:
+// `rootOf`/`prompt` on the service and `deliverToMember` on its manager.
+// Ported from @nanmicoder/dsh-agent-teams@0.1.30 so the plugin keeps working
+// when the legacy symbols are absent (0.2.2-rc.3 and later).
+const treeWork = new WeakMap();
+function treeBoundary(runtime) {
+    const tree = runtime;
+    if (typeof tree.rootOf !== 'function' || typeof tree.prompt !== 'function')
+        return undefined;
+    if (typeof tree.manager?.deliverToMember !== 'function' || typeof tree.manager.dispose !== 'function'
+        || !(tree.manager.resident instanceof Map))
+        return unsupported('missing audited tree delivery manager');
+    return tree;
+}
+/** Track exact branch work before its first await so a targeted stop can join it. */
+function trackTreeWork(manager, root, branch, signal, operation) {
+    const pending = treeWork.get(manager) ?? new Set();
+    treeWork.set(manager, pending);
+    const controller = new AbortController();
+    let finish;
+    const settled = new Promise(resolve => { finish = resolve; });
+    const work = { root, branch, controller, settled };
+    pending.add(work);
+    try {
+        return operation(AbortSignal.any([signal, controller.signal])).finally(() => {
+            pending.delete(work);
+            finish();
+        });
+    }
+    catch (error) {
+        pending.delete(work);
+        finish();
+        throw error;
+    }
+}
+function deliverTreePrompt(runtime, tree, parent, childId, content, source, signal, delivery) {
+    const root = tree.rootOf.call(runtime, parent);
+    return tree.manager.deliverToMember.call(tree.manager, root, childId, content, {
+        source, signal, delivery,
+        // Recheck the exact live caller immediately before native inbox acceptance.
+        authorize: () => {
+            if (tree.rootOf.call(runtime, parent) !== root)
+                throw new SubagentError('AgentTeams caller left its subagent tree', 'UNAUTHORIZED');
+        },
+    });
+}
 export function usesManagedActivations(runtime) {
     return typeof runtime.startActivation === 'function';
 }
@@ -20,7 +66,12 @@ export async function startMember(runtime, spec) {
     const host = runtime;
     if (typeof host.startActivation === 'function') {
         const { persona: _persona, toolFilter: _filter, ...request } = spec.request;
-        const activation = await host.startActivation.call(runtime, { ...spec, request, delivery: 'parent' });
+        // 0.2.x accepts a flat activation spec: `parent` and `prompt` live at the
+        // top level, and the host authorizes against spec.parent.id. The legacy
+        // `{ ...spec, request }` shape leaves spec.parent undefined there.
+        const activation = await Reflect.apply(host.startActivation, runtime, [treeBoundary(runtime) === undefined
+                ? { ...spec, request, delivery: 'parent' }
+                : { provider: spec.provider, label: spec.label, ...request, signal: spec.signal, delivery: 'parent' }]);
         // Preserve native settlement as the missing-report/error fallback on both
         // fresh and resumed activations. mailbox.ts deduplicates successful reports.
         void activation.result.catch(() => undefined);
@@ -41,7 +92,10 @@ export function guardSubagentCreation(ctx, check) {
                 continue;
             const descriptor = Object.getOwnPropertyDescriptor(runtime, key);
             const guarded = async (...args) => {
-                const request = key === 'start' ? args[1] : args[0].request;
+                // 0.2.x passes a flat activation spec (`parent` at the top level);
+                // older hosts nest it under `spec.request`.
+                const spec = args[0];
+                const request = key === 'start' ? args[1] : (spec !== undefined && spec !== null && spec.request !== undefined ? spec.request : spec);
                 check(request.parent);
                 return Reflect.apply(original, ctx.subagents, args);
             };
@@ -167,7 +221,8 @@ export function installContinuableMemberSetup(ctx, setup) {
         });
         return;
     }
-    if ((typeof runtime[hostPromptQueue] !== 'function' && typeof runtime[hostPromptDeliver] !== 'function') || typeof runtime.sendMessage !== 'function') {
+    if (treeBoundary(ctx.subagents) === undefined
+        && ((typeof runtime[hostPromptQueue] !== 'function' && typeof runtime[hostPromptDeliver] !== 'function') || typeof runtime.sendMessage !== 'function')) {
         return unsupported('missing continuable setup and modern host queue');
     }
     const installed = new WeakSet();
@@ -235,6 +290,9 @@ export function installContinuableMemberSetup(ctx, setup) {
 export async function queueMemberPrompt(runtime, parent, childId, content, signal) {
     const host = boundary(runtime);
     const source = agentTeamsSource({ kind: 'agent-teams' }, observedSessionFormatVersion(parent));
+    const tree = treeBoundary(runtime);
+    if (tree !== undefined)
+        return deliverTreePrompt(runtime, tree, parent, childId, content, source, signal, 'queue');
     if (typeof host.followup === 'function') {
         return host.followup.call(runtime, parent, childId, content, { source, signal });
     }
@@ -250,6 +308,9 @@ export async function queueMemberPrompt(runtime, parent, childId, content, signa
 export async function steerMemberPrompt(runtime, parent, childId, content, signal, live) {
     const host = boundary(runtime);
     const source = agentTeamsSource({ kind: 'agent-teams' }, observedSessionFormatVersion(live ?? parent));
+    const tree = treeBoundary(runtime);
+    if (tree !== undefined)
+        return deliverTreePrompt(runtime, tree, parent, childId, content, source, signal, 'steer');
     const deliver = host[hostPromptDeliver];
     if (typeof deliver === 'function')
         return deliver.call(runtime, parent, childId, content, source, signal, 'steer');
@@ -270,6 +331,39 @@ export async function steerMemberPrompt(runtime, parent, childId, content, signa
 /** Guard all resumable delivery paths, preserving the native service receiver. */
 export function guardSubagentDelivery(ctx, isRetired) {
     const runtime = ctx.subagents;
+    const tree = treeBoundary(runtime);
+    if (tree !== undefined) {
+        const manager = tree.manager;
+        ctx.effect(() => {
+            const original = manager.deliverToMember;
+            const descriptor = Object.getOwnPropertyDescriptor(manager, 'deliverToMember');
+            let active = true;
+            const guarded = async (root, childId, content, options) => {
+                if (!active)
+                    return original.call(manager, root, childId, content, options);
+                const branch = [childId, ...manager.resident.get(childId)?.ancestors ?? []];
+                return trackTreeWork(manager, root, branch, options.signal, async (signal) => {
+                    signal.throwIfAborted();
+                    if (await isRetired(root, childId)) {
+                        throw new SubagentError(`AgentTeams member "${childId}" was retired and cannot be resumed`, 'NOT_RESUMABLE');
+                    }
+                    signal.throwIfAborted();
+                    return original.call(manager, root, childId, content, { ...options, signal });
+                });
+            };
+            manager.deliverToMember = guarded;
+            return () => {
+                active = false;
+                if (Object.getOwnPropertyDescriptor(manager, 'deliverToMember')?.value !== guarded)
+                    return;
+                if (descriptor === undefined)
+                    Reflect.deleteProperty(manager, 'deliverToMember');
+                else
+                    Object.defineProperty(manager, 'deliverToMember', descriptor);
+            };
+        }, 'agent-teams: tree retired member guard');
+        return;
+    }
     const host = boundary(runtime);
     const legacy = host.followup;
     const queue = host[hostPromptQueue];
@@ -433,11 +527,75 @@ export async function startMemberWithLenientFilter(start, filter, relaxableDeny 
         }
     }
 }
+/**
+ * Whether this host can stop a named set of child activations.
+ *
+ * Two generations qualify: the legacy service method
+ * (`drainChildren`/`drainContinuableChildren`, up to 0.2.1) and the 0.2.2 tree
+ * manager, where a targeted stop is `manager.dispose` over the resident
+ * activations of the caller's own tree. `drainDescendants(roots)` is
+ * deliberately not accepted: it takes roots and closes the whole tree, so it
+ * cannot express "stop exactly these ids".
+ */
+function hasTargetedChildDrain(runtime) {
+    const host = runtime;
+    if (typeof host.drainChildren === 'function' || typeof host.drainContinuableChildren === 'function')
+        return true;
+    const manager = host.manager;
+    return typeof host.rootOf === 'function'
+        && typeof manager?.dispose === 'function'
+        && manager.resident instanceof Map;
+}
+/**
+ * Refuse a member stop before any durable state changes.
+ *
+ * `agent_teams_delete`/`agent_teams_halt` mutate the team record (members →
+ * removed, tasks cancelled) and only then drain child activations. On a host
+ * with no drain path that order left the team permanently half-stopped, so both
+ * callers now run this preflight first. It performs no I/O and no mutation.
+ */
+export function assertMemberStopSupported(runtime) {
+    if (!hasTargetedChildDrain(runtime))
+        unsupported('missing targeted child drain');
+}
 /** Targeted recursive cancellation renamed with the unified activation manager. */
 export async function drainMemberChildren(runtime, parent, ids) {
     const host = runtime;
     const drain = host.drainChildren ?? host.drainContinuableChildren;
-    if (typeof drain !== 'function')
+    if (typeof drain === 'function') {
+        await drain.call(runtime, parent, ids);
+        return;
+    }
+    const manager = host.manager;
+    if (typeof host.rootOf !== 'function' || typeof manager?.dispose !== 'function' || !(manager.resident instanceof Map))
         return unsupported('missing targeted child drain');
-    await drain.call(runtime, parent, ids);
+    // 0.2.2 replaced the targeted drain with a tree-scoped manager. Resolve the
+    // caller's root first so an id from another tree is refused instead of
+    // silently closed, then dispose exactly the requested resident activations.
+    const root = host.rootOf.call(runtime, parent);
+    const activations = [];
+    for (const id of ids) {
+        const activation = manager.resident.get(id);
+        if (activation === undefined)
+            continue;
+        if (activation.root !== root) {
+            throw new SubagentError(`AgentTeams member "${id}" is not inside the caller's subagent tree`, 'UNAUTHORIZED');
+        }
+        activations.push(activation);
+    }
+    // Same discipline as the host's own `disposeRoots`: settle every teardown,
+    // then report one aggregate failure instead of stopping at the first one.
+    const failures = [];
+    for (const activation of activations) {
+        try {
+            await manager.dispose.call(manager, activation);
+        }
+        catch (error) {
+            failures.push(error);
+        }
+    }
+    if (failures.length > 0) {
+        const detail = failures.map(failure => failure instanceof Error ? failure.message : String(failure)).join('; ');
+        throw new SubagentError(`subagent teardown failed for ${failures.length} member activation(s): ${detail}`, 'ACTIVATION_TEARDOWN_FAILED');
+    }
 }
