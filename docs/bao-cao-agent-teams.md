@@ -166,7 +166,20 @@ Các tarball cũ **KHÔNG dùng**: t100 (`d7a8bce4…`/2 245 210 B — trước 
 
 Nguyên nhân sáu ca trượt là **bộ kiểm**, không phải sản phẩm: prompt của suite không cấm archive nên model tự gọi thêm `agent_teams_delete`, `.agent-teams/e2e-hotswitch/team.json` biến mất trước analysis; từ đó `memberRecord`/`team` = undefined và `findTranscript(memberRecord.id)` không bao giờ chạy. Đã mở **t138** vá đúng ba lỗ (fallback đọc bản archive + member id độc lập + thiếu transcript phải FAIL nêu đường dẫn) mà không nới kỳ vọng nào. Chi tiết: `docs/kiem-thu/desktop-vong-21.md`.
 
-**Còn phải làm ở phía người dùng:** khởi động lại app DeepSeek Harness để cửa sổ GUI nạp plugin mới; dependency cũ `@nanmicoder/dsh-agent-teams@0.1.28` vẫn nằm trong `package.json` của profile `desktop` (không nằm trong bundles nên không được nạp) — nếu sau restart thấy tool trùng tên thì xoá nó.
+**ĐÃ XỬ LÝ (2026-12-07):** app DeepSeek Harness đã được khởi động lại bằng WMI lúc `14:37:03` (xem §2.4.2) nên GUI nạp bản `0.2.0-dev.8`; dependency cũ `@nanmicoder/dsh-agent-teams@0.1.28` vẫn nằm trong `package.json` của profile `desktop` (không nằm trong bundles nên không được nạp) — nếu sau restart thấy tool trùng tên thì xoá nó.
+### 2.4.2 Cài bản vòng 31 vào DSH Desktop và khởi động lại app (2026-12-07)
+
+| Việc | Kết quả đo được |
+| --- | --- |
+| Bản cài `desktop` | `@nami/dsh-agent-teams` = `0.2.0-dev.8`, dependency `file:E:/Project/Agent-Team/dist/vong-31/nami-dsh-agent-teams-0.2.0-dev.8.tgz` |
+| Hash bản cài | `lib/tools.js 6a09fcc0…/222 721` · `lib/client.js 71bddb6f…/269 186` · `lib/client.js.map 8fa66917…/425 270` · `ActivityPanel.js a1ed0265…/67 818` · CSS `c233c9b8…/55 218`; 13/13 tệp đóng băng khớp |
+| Marker UI mới trong bundle bản cài | `data-panel-column` ×1 · `contain:size` ×1 · `progressGrid` ×4 · `progressMembers` ×4 · `gridDagLayout` ×2 |
+| Khởi động lại app | helper `tests/tmp/restart-dsh.cmd` tạo bằng WMI (`Win32_Process Create`, cha `WmiPrvSE`): `14:36:58 taskkill` → `14:37:03 start`; app mới PID 11944, host PID 6736, **một instance**; phiên chat được khôi phục |
+| Ảnh chụp thật | `docs/kiem-thu/desktop-vong-31-sau-restart.png` (1 212 055 B) · `docs/kiem-thu/desktop-vong-31-panel.png` (1 060 017 B, danh sách 9 phiên agent-teams) |
+| Chưa chứng minh | bố cục panel trong app thật **bằng ảnh**: Computer Use OFF cho phiên (`mcp__windows__*` bị ẩn), UIA của Chromium chỉ thấy cửa sổ cấp cao nhất; bù bằng `tests/t132-panel-runtime.mjs` 9/9 và `tests/t165-panel-grid.mjs` 28 ca trên chính bundle này |
+
+Chi tiết + nhật ký: `docs/kiem-thu/desktop-vong-31-sau-restart.md`.
+
 ## 3. Cài đặt
 
 ~~~

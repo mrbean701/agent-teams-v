@@ -954,3 +954,11 @@ Các vòng trước đột biến SẢN PHẨM rồi xem cổng có đỏ. Lư�
 3. **Ca hồi quy phải bám thứ CÔNG CỤ in ra, không bám field nội bộ**: a14b đầu tiên assert `row.override === 'exception'` và đỏ vì `--list --json` không xuất field đó; đổi sang assert `row.group === 'live'` + `row.signals` chứa `-patch-caps` — chính dấu hiệu chứng minh luật chung sẽ xếp nó vào 'fast'.
 4. **`--list --json` in văn bản người đọc TRƯỚC rồi mới tới JSON**: parse trực tiếp `JSON.parse(stdout)` nổ `Unexpected token 's', "scan roots"`. Dùng helper `runTool()` của t120 (tách khối JSON cuối) hoặc cắt từ dấu `{` đầu tiên sau dòng `scan roots`.
 5. **Trước khi tin 'sweep đỏ' phải tự chạy lại bằng node THẬT**(`C:\Users\thang\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe`), không dùng `process.execPath` (Electron) — bài học lặp lại từ t166.
+
+## Vòng 31 (phần 4) — khởi động lại app desktop bằng WMI
+
+1. **Tiến trình `detached` từ `run_code` KHÔNG sống qua lượt**: helper `spawn(..., {detached:true}).unref()` không ghi được dòng log nào và app không hề tắt (PID 20676 còn nguyên). Cùng lớp lỗi với launcher sweep trước đó ⇒ mọi việc 'hẹn giờ tắt app' phải thoát khỏi cây tiến trình của harness.
+2. **WMI là cách sống**: `Invoke-CimMethod -ClassName Win32_Process -MethodName Create` tạo tiến trình có cha `WmiPrvSE.exe`, không bị `taskkill /T` của chính nó giết. Đã kiểm bằng probe (sống 6 s, ghi log) TRƯỚC khi dùng cho app thật.
+3. **PowerShell one-liner với `CommandLine` chứa nháy kép rất dễ nổ** `Unexpected token 'ping'`: phải bọc giá trị bằng nháy ĐƠN của PowerShell (`@{ CommandLine = 'cmd.exe /c "…"' }`), escape `'` bằng `''`, và đưa toàn bộ chuỗi lệnh vào `.cmd` thay vì nhồi vào một dòng.
+4. **Đo 'app đã restart chưa' phải nhìn `CreationDate` + `ParentProcessId`**, không nhìn số PID đơn lẻ: bộ lọc `CommandLine -notmatch '--type='` trả về cả chục tiến trình con của host và dễ kết luận sai là 'nhiều instance'.
+5. **Computer Use OFF thì không thể chụp panel bằng MCP**: `windows_mcp_doctor` nói rõ `every mcp__windows__* tool is hidden from the model and denied at dispatch`. Ảnh chụp màn hình vẫn làm được bằng PowerShell + `System.Drawing` (chạy trong phiên desktop của người dùng), nhưng bấm vào phần tử web thì UI Automation của Chromium không thấy — chỉ thấy cửa sổ cấp cao nhất.

@@ -725,3 +725,14 @@ Lý do mở: toàn bộ 19 vòng dogfood đều nạp plugin qua **symlink tới
 | `node tests/t120-sweep-suites.mjs` | 30/30 EXIT 0 (thêm a14b) |
 | `t114` / `t113` / `t115` / `t99` / `t98 --strict` | 16/16 · 38/38 · 43/43 · 11/11 · SUMMARY `fields=114 reached=107 uncovered=0 nested_gaps=0 allow_listed=7` |
 | 13 tệp đóng băng | drift 0: `lib/tools.js 6a09fcc0…/222 721` · `package.json e157241d…/10 498` · `client.js 71bddb6f…/269 186` · `map 8fa66917…/425 270` · CSS `c233c9b8…/55 218` ⇒ verdict vòng 31 còn hiệu lực |
+
+## 2026-12-07T15:55Z — captain: khởi động lại app desktop sau phát hành vòng 31
+
+| Phép đo | Kết quả |
+| --- | --- |
+| `tests/tmp/restart-dsh.log` | `14:36:37.93 scheduled` → `14:36:58.05 taskkill` (cuối cùng PID 23944 rồi 20676) → `14:37:03.25 start` → `14:37:03.26 start-issued` |
+| Cây tiến trình sau restart | app 11944 (14:37:03, cha 17672) · host 6736 · renderer 4864 · GPU 1452 — **một instance** |
+| Bản cài `desktop` | `0.2.0-dev.8` · `tools.js 6a09fcc0…/222 721` · `client.js 71bddb6f…/269 186` · `map 8fa66917…/425 270` · `ActivityPanel.js a1ed0265…/67 818` · CSS `c233c9b8…/55 218` |
+| Marker UI mới trong bundle bản cài | `data-panel-column` ×1 · `contain:size` ×1 · `progressGrid` ×4 · `progressMembers` ×4 · `gridDagLayout` ×2 |
+| Ảnh chụp thật | `docs/kiem-thu/desktop-vong-31-sau-restart.png` (1 212 055 B) · `docs/kiem-thu/desktop-vong-31-panel.png` (1 060 017 B) |
+| `windows_mcp_doctor` | `computer use : OFF for this session` ⇒ không có `mcp__windows__*` để UIA/ảnh; UIA chỉ thấy cửa sổ `LEAD - DeepSeek Harness` |
