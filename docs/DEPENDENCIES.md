@@ -2,7 +2,7 @@
 
 > File sinh tu dong boi `node tools/dependency-report.mjs`. KHONG sua tay: sua du lieu goc roi chay lai.
 > Nguon: `.agent-teams/nami-agent-teams/team.json` (canh that) + `docs/provenance-tasks.json` (canh provenance).
-> Sinh luc: 2026-12-07T06:04:18.419Z · pha doi: **running** · 176 task / 15 member.
+> Sinh luc: 2026-12-07T06:09:00.936Z · pha doi: **running** · 176 task / 15 member.
 
 ## 1. Cach doc
 
