@@ -2,7 +2,7 @@
 
 > File sinh tu dong boi `node tools/dependency-report.mjs`. KHONG sua tay: sua du lieu goc roi chay lai.
 > Nguon: `.agent-teams/nami-agent-teams/team.json` (canh that) + `docs/provenance-tasks.json` (canh provenance).
-> Sinh luc: 2026-12-05T14:30:20.098Z · pha doi: **running** · 172 task / 15 member.
+> Sinh luc: 2026-12-07T06:04:18.419Z · pha doi: **running** · 176 task / 15 member.
 
 ## 1. Cach doc
 
@@ -100,6 +100,10 @@ flowchart LR
     direction TB
     t11["t11<br/>✅ completed<br/>kiem-thu-goat"]
     t136["t136<br/>✅ completed<br/>audit-goat"]
+    t173["t173<br/>⛔ cancelled<br/>captain"]
+    t174["t174<br/>⛔ cancelled<br/>captain"]
+    t175["t175<br/>✅ completed<br/>dev-runtime-goat"]
+    t176["t176<br/>✅ completed<br/>dev-build-flash"]
   end
   subgraph W7["Song 7"]
     direction TB
@@ -493,6 +497,10 @@ flowchart LR
   t169 --> t170
   t170 --> t171
   t171 --> t172
+  t172 --> t173
+  t172 --> t174
+  t172 --> t175
+  t172 --> t176
   t3 -.->|rework| t14
   t4 -.->|follow-up| t15
   t4 -.->|rework| t16
@@ -718,6 +726,10 @@ flowchart LR
 | 5 | t172 | ✅ completed | dev-ui-goat | t171 | — |
 | 6 | t11 | ✅ completed | kiem-thu-goat | t10, t18, t19 | — |
 | 6 | t136 | ✅ completed | audit-goat | t135 | t135 (proof) |
+| 6 | t173 | ⛔ cancelled | captain | t172 | — |
+| 6 | t174 | ⛔ cancelled | captain | t172 | — |
+| 6 | t175 | ✅ completed | dev-runtime-goat | t172 | — |
+| 6 | t176 | ✅ completed | dev-build-flash | t172 | — |
 | 7 | t12 | ✅ completed | audit-goat | t11 | — |
 | 7 | t137 | ✅ completed | dev-build-flash | t136 | t136 (repair) |
 | 8 | t13 | ✅ completed | dev-ui-goat | t12 | — |

@@ -107,21 +107,27 @@ const PKG = join(REPO_ROOT, 'packages', 'dsh-agent-teams');
  * height (ResizeObserver -> --member-column-height, with height:auto / max-height:56vh as the
  * no-JS fallback), which touches the panel component, the stylesheet and therefore the bundle and
  * its map. The ten other rows were re-measured and did not drift.
+ *
+ * t170 (round 31, the first release of the new panel): the package.json row ONLY, and the byte count
+ * did not move (10 498 B) because the change is the release number itself, version 0.2.0-dev.2 ->
+ * 0.2.0-dev.8. The other twelve rows were re-measured with node:crypto against the working tree in
+ * that task and did not drift; the bundle, the map and the stylesheet it ships are the t165/t166
+ * bytes already listed above.
  */
 const FROZEN = [
-    { path: 'lib/tools.js', sha256: '642de17fb176c30151e2dbb95528b03e25a3d06f0f776c7601ae874b5af6ec66', bytes: 221404 },
+    { path: 'lib/tools.js', sha256: '6a09fcc05d62be4d007e6f3b4fcfb8ca6c87c88d2f74e21acb9cd13f88aeae62', bytes: 222721 },
     { path: 'lib/members.js', sha256: '50f558f8b207d874d3d8052373b2dafc93cfe9ae54100ae03a4a7ed9f8bf1661', bytes: 102260 },
     { path: 'lib/state.js', sha256: '56664c59ff40031989afe32d5d733e3e84d02904f21149314d98d0f49c443485', bytes: 57508 },
     { path: 'lib/snapshot.js', sha256: 'a2a87e1b0c0b34ea1f8cb4a45c195d60d613eca997d0ce0d60e47d1a568c9a60', bytes: 13986 },
     { path: 'lib/index.js', sha256: '2d28e617f0683e420a30875557bbb7589cb0221e40e8839f7fdd9d1015d227c9', bytes: 45315 },
     { path: 'lib/tool-names.js', sha256: 'e3def5db908dcbd510811cb2da9c2076c3cf948b7b734bff73c510f85ac3ec58', bytes: 808 },
-    { path: 'lib/client.js', sha256: '67d616a608c38ed37aae64e53c95442ed0f1f906e2ccf41a5f661f8ea4ab10c0', bytes: 258925 },
-    { path: 'lib/client.js.map', sha256: '718f41544f36ae51c5377be46aef12f343f09147f09e465b2f3581ddc0caa218', bytes: 405694 },
+    { path: 'lib/client.js', sha256: '71bddb6ff4a56f4dca874e6cd5b30c45ff2d01e5878ac524fd955eac20e1c48c', bytes: 269186 },
+    { path: 'lib/client.js.map', sha256: '8fa66917c47b9797fd9438cecdf0f08c8368f48230e23a8b8a1f30c0d78e5c70', bytes: 425270 },
     { path: 'lib/types/members.d.ts', sha256: 'c53250ab41bff8c310f3bed4f808f8c799296878b060670527b8fbc1f749239e', bytes: 31769 },
     { path: 'lib/types/snapshot.d.ts', sha256: '962f99a7bcb18b9482b0d4e6933bde0c79356b885c323c0e60f596e6c0fd1a22', bytes: 7627 },
     { path: 'lib/types/tools.d.ts', sha256: '258c8b6a827a0838fc91157f090dac92b9e44b5137b8adc0e88900ba24be12ef', bytes: 8781 },
-    { path: 'lib/client/ActivityPanel.module.css', sha256: '210186828966d0cf4f5db66ca77176cd932f322814e3871f2f6b8379d42d98a6', bytes: 52180 },
-    { path: 'package.json', sha256: '92a6404071e457ccc49f485525aab17e467db0e76d4585a50d49997af5451f36', bytes: 10498 },
+    { path: 'lib/client/ActivityPanel.module.css', sha256: 'c233c9b8d9e0baa158ad5068d679f51973a47f48abbb6196d99c7c3fa2fc8b96', bytes: 55218 },
+    { path: 'package.json', sha256: 'e157241d3c1f29f7d944aa465bc902ae7de8e8bd0247a598339af4f6f6a94968', bytes: 10498 },
 ];
 /** Printed verbatim when a file drifted: the reader needs to know what to do, not only that it is red. */
 const SOURCE_DRIFT_NOTE = 'nguồn đã bị ghi trong lúc suite chạy — bảng đóng băng phải được cập nhật trong CHÍNH task đổi lib/**';

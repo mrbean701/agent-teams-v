@@ -323,6 +323,14 @@ await prepareFixtures();
         'suites=' + rows.length + ' live=' + liveNames.length + ' missing=' + JSON.stringify(missing) + ' selfGroup=' + (selfRow && selfRow.group));
 }
 {
+    const run = runTool(['--list', '--json']);
+    const rows = Array.isArray(run.json && run.json.rows) ? run.json.rows : [];
+    const row = rows.find((item) => item.suite === 't21-add-member-e2e.mjs');
+    check('a14b', 't21 boot session THAT nen duoc khai LIVE co ly do, khong bi luat --patch xep vao nhom nhanh',
+        row !== undefined && row.group === 'live' && Array.isArray(row.signals) && row.signals.includes('-patch-caps') && run.code === 0,
+        'group=' + (row && row.group) + ' signals=' + JSON.stringify(row && row.signals) + ' (a -patch-caps signal means the generic rule alone would have called it fast)');
+}
+{
     const run = runTool([...ROOT_ARGS, '--exceptions', 'tests/tmp/t120/exceptions-override.json', '--list', '--json']);
     const row = rowFor(run.json, 't120-fake-live-boot.mjs');
     check('a15', 'cho phep GHI DE nhom bang danh sach khai bao co ly do (live -> fast, co reason)',
@@ -421,9 +429,11 @@ await prepareFixtures();
     const rows = Array.isArray(list.json && list.json.rows) ? list.json.rows : [];
     const legacy = rows.filter((row) => row.legacy === true);
     const reposRun = runTool(['--list']);
-    check('a20', 'F7/F2/V21-F1/V23-F3 khong pha hanh vi cu: danh sach ngoai le mac dinh dung 16 LEGACY (8 pack suite cu + t118-pack tu V20-F3 + t111/t121/t130-pack tu V21-F1 + t132-panel-runtime/t132-panel-dom-order/t133/t140-pack tu V23-F3), --list van khong chay gi',
-        legacy.length === 16 && list.code === 0 && /legacy exceptions: 16/u.test(reposRun.out),
-        'legacyRows=' + legacy.length + ' names=' + legacy.map((row) => row.suite).join(',') + ' listExit=' + list.code);
+    const expected = ['t20-erp-compat.mjs', 't58-erp-migrate.mjs', 't102-erp-read-leniency.mjs', 't107-removed-members-visible.mjs', 't154-released-erp-roundtrip.mjs'];
+    const missing = expected.filter((name) => legacy.some((row) => row.suite === name) === false);
+    check('a20', 'F7/F2/V21-F1/V23-F3/V31-F3 khong pha hanh vi cu: danh sach ngoai le mac dinh dung 21 LEGACY (16 cu + t20/t58/t102/t107 ERP drift + t154 giao thuc 2 pha tu V31-F3/F4), --list van khong chay gi',
+        legacy.length === 21 && missing.length === 0 && list.code === 0 && /legacy exceptions: 21/u.test(reposRun.out),
+        'legacyRows=' + legacy.length + ' missing=' + JSON.stringify(missing) + ' names=' + legacy.map((row) => row.suite).join(',') + ' listExit=' + list.code);
 }
 
 // ---------------------------------------------------------------- V21-F1 scan roots + a historical round suite
@@ -502,6 +512,20 @@ await prepareFixtures();
             + ' counts=' + JSON.stringify(counters) + ' toolExit=' + run.code);
 }
 
+{
+    // V31-F3/F4: a suite that is red for a NEW reason must not be laundered into LEGACY by the mere fact
+    // that the embedded list is long. The default list is used here (no --exceptions), the fixture is a
+    // plain red suite that nothing declares, and it has to stay FAIL with ran=true -- not LEGACY, not PASS.
+    const run = runTool([...ROOT_ARGS, '--run', '--timeout', '20000', '--only', 'fake-fail', '--json']);
+    const row = rowFor(run.json, 't120-fake-fail.mjs');
+    const counters = run.json === undefined ? {} : (run.json.counts ?? {});
+    const printedAsLegacy = /LEGACY\s+t120-fake-fail/u.test(run.out);
+    check('a29', 'V31-F3/F4: suite do MOI khong nam trong danh sach => van FAIL that (ran=true, exit 1), khong tu thanh LEGACY du danh sach nhung co 21 muc',
+        row !== undefined && row.verdict === 'FAIL' && row.legacy !== true && row.ran === true && row.exitCode === 1
+            && (counters.LEGACY ?? 0) === 0 && (counters.FAIL ?? 0) === 1 && printedAsLegacy === false && run.code === 1,
+        'verdict=' + (row && row.verdict) + ' legacy=' + (row && row.legacy) + ' ran=' + (row && row.ran)
+            + ' suiteExit=' + (row && row.exitCode) + ' counts=' + JSON.stringify(counters) + ' printedAsLegacy=' + printedAsLegacy + ' toolExit=' + run.code);
+}
 const failed = checks.filter((item) => item.ok !== true);
 console.log('');
 console.log('# ' + checks.length + '/' + checks.length + ' cases: ' + (checks.length - failed.length) + ' passed, ' + failed.length + ' failed');

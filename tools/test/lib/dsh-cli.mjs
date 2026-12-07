@@ -43,6 +43,30 @@ export function runDsh(args, { cwd = REPO_ROOT, timeoutMs = 300000 } = {}) {
     };
 }
 
+/**
+ * Ask the launcher for the composed profile tree and report what it actually
+ * printed. The host CLI can print NOTHING and still exit 0 (seen when the
+ * profile root file is missing during a reinstall), so callers must treat an
+ * empty stdout as "no evidence", never as "the overlay was applied".
+ * @param profile - profile name under $DSH_HOME/profiles.
+ * @param patchPath - optional --patch overlay to compose in.
+ * @returns {command,status,stdoutBytes,stderrBytes,row,stderrHead} — row is null when the dump had no agent-teams entry.
+ */
+export function dumpConfigRow(profile, patchPath, { cwd = REPO_ROOT, timeoutMs = 240000 } = {}) {
+    const args = ['--profile', profile];
+    if (patchPath !== undefined) args.push('--patch', patchPath);
+    args.push('--dump-config');
+    const run = runDsh(args, { cwd, timeoutMs });
+    return {
+        command: run.command,
+        status: run.status,
+        stdoutBytes: Buffer.byteLength(run.stdout, 'utf8'),
+        stderrBytes: Buffer.byteLength(run.stderr, 'utf8'),
+        row: extractRow(run.stdout, 'agent-teams'),
+        stderrHead: String(run.stderr).split(/\r?\n/)[0] ?? '',
+    };
+}
+
 /** Extract one top-level YAML row (`- id: <id>`) out of a cordis patch file. */
 export function extractRow(text, id) {
     const lines = text.split(/\r?\n/);

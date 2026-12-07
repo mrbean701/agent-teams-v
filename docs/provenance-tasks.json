@@ -1,7 +1,7 @@
 {
   "$comment": "Derived task relations that the AgentTeams DAG cannot hold retroactively (edit_plan refuses started tasks). Generator tools/dependency-report.mjs merges these with team.json dependencies.",
   "team": "nami-agent-teams",
-  "updatedAt": "2026-11-01T06:05:00Z",
+  "updatedAt": "2026-12-05T13:56:29.450Z",
   "edges": [
     {
       "from": "t3",
@@ -908,6 +908,24 @@
       "to": "t139",
       "kind": "repair",
       "why": "bo cuc t128 sai: nguoi dung yeu cau HAI COT (trai = list member + add-member tren cung, phai = task dependencies); DAG khong gioi han chieu cao day member ra khoi man hinh"
+    },
+    {
+      "from": "t166",
+      "to": "t169",
+      "kind": "repair",
+      "why": "bundle rebuild o t166 lam lib/tools.js (sua boi task khac) lech +3 dong => t98 RENDER_LINES stale; t169 chi sua tests/t98-render-coverage.mjs, khong dong lib"
+    },
+    {
+      "from": "t169",
+      "to": "t170",
+      "kind": "pack",
+      "why": "dong goi bo byte UI moi thanh vong 31 / 0.2.0-dev.8 (dist/vong-27..30 da bi opencode dung)"
+    },
+    {
+      "from": "t170",
+      "to": "t171",
+      "kind": "proof",
+      "why": "audit doc lap tarball vong 31, mutation kieu moi tren ban sao, >=1 phep nham UI 5 cot"
     }
   ],
   "superseded": {

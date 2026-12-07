@@ -4,6 +4,8 @@
  *
  *   node tests/t21-add-member-e2e.mjs                  # run the real session(s)
  *   node tests/t21-add-member-e2e.mjs --analyze <dir>  # re-score saved artifacts, no quota
+ *   node tests/t21-add-member-e2e.mjs --preflight-only # just the overlay probe
+ *   node tests/t21-add-member-e2e.mjs --preflight-only --no-overlay  # its negative control
  *
  * Checks (each prints PASS/FAIL with its raw evidence):
  *   A1 a real captain session creates a 1-member team, it leaves the staged phase
@@ -23,6 +25,13 @@
  * The profile is the scratch profile agent-teams-test (never the desktop profile).
  * The cap is lowered for THIS RUN ONLY with the launcher's --patch overlay, so no
  * profile file is edited and the check can prove the cap is real.
+ *
+ * The overlay itself is proved by BEHAVIOUR, not by --dump-config stdout: this
+ * host prints nothing (exit 0) when the composed profile cannot be built, so an
+ * empty dump is never evidence. The preflight boots the real profile with an
+ * overlay capping the roster at 1 and requires the SHIPPED refusal message of the
+ * second add_member call to name cap 1 (the plugin default is 12). --dump-config
+ * is still run, but only its byte count and row presence are recorded.
  */
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -46,6 +55,11 @@ const ROUTE_B = { provider: 'opencode-go', model: 'deepseek-v4.1-flash', effort:
 
 const argv = process.argv.slice(2);
 const analyzeOnly = argv[0] === '--analyze' ? resolve(argv[1] ?? '') : undefined;
+// --preflight-only runs just the overlay probe; adding --no-overlay is the
+// negative control (the probe must then go RED, and the run exits 0 because
+// the RED is the expected outcome).
+const preflightOnly = argv.includes('--preflight-only');
+const noOverlay = argv.includes('--no-overlay');
 
 // ---------------------------------------------------------------- utilities
 function psQuote(value) {
@@ -437,6 +451,79 @@ async function analyse(runDir) {
 }
 
 // ---------------------------------------------------------------- preflight
+/** The team name and cap the behavioural probe asks for. */
+const PROBE_TEAM = 't21-preflight-probe';
+const PROBE_CAP = 1;
+const PROBE_PROMPT = [
+    'STEP 1 — call agent_teams_create with {"name":"' + PROBE_TEAM + '","description":"preflight overlay probe: the manual member cap must come from the launcher --patch overlay",'
+        + '"approval":"automatic","plan":{"members":[],"tasks":[]}} .',
+    'STEP 2 — call agent_teams_add_member with {"name":"probe-a","role":"probe","provider":"' + ROUTE_A.provider + '","model":"' + ROUTE_A.model + '","activation":"on-task"} .',
+    'STEP 3 — call agent_teams_add_member with {"name":"probe-b","role":"probe","provider":"' + ROUTE_A.provider + '","model":"' + ROUTE_A.model + '","activation":"on-task"} and report its exact output text.',
+    'STEP 4 — reply with one line only: PREFLIGHT_PROBE_DONE .',
+].join(' ');
+
+/** Read the cap number out of the shipped refusal of an add_member call. */
+function capRefusalOf(stream) {
+    const adds = stream.exchanges.filter((e) => e.tool === 'agent_teams_add_member');
+    for (const exchange of adds) {
+        const match = /is at its manual member cap \(\s*(\d+)\s*\)/.exec(String(exchange.result ?? ''));
+        if (match !== null) {
+            return { found: true, cap: Number(match[1]), memberName: String(exchange.input?.name ?? ''), text: String(exchange.result) };
+        }
+    }
+    return {
+        found: false,
+        cap: undefined,
+        memberName: '',
+        text: adds.length === 0 ? '(no agent_teams_add_member call was made)' : String(adds[adds.length - 1].result).slice(0, 500),
+    };
+}
+
+/**
+ * Behavioural proof that the launcher --patch overlay reaches the plugin config.
+ * Nothing here reads config off stdout: this host prints NOTHING and still exits
+ * 0 when the profile root is missing, so an empty --dump-config is never
+ * evidence. The probe boots the real profile with an overlay that caps the
+ * roster at 1, adds two on-task members (no child is spawned) and requires the
+ * shipped refusal of the second add to name cap 1. The plugin default is 12, so
+ * an overlay that never landed cannot produce that message.
+ */
+async function probeOverlay(runDir, { overlay = true, expectCap = PROBE_CAP } = {}) {
+    const capsProbePath = join(runDir, 'caps-preflight.yml');
+    writeFileSync(capsProbePath, [
+        '# t21 preflight probe: cap 1 so the shipped refusal message is recognisable.',
+        '# Run-only overlay; the profile and the desktop profile are never touched.',
+        '- id: agent-teams',
+        '  config:',
+        '    stateDir: .agent-teams',
+        '    memberProvider: spawn',
+        '    maxMembers: ' + PROBE_CAP,
+        '    maxManualMembers: ' + PROBE_CAP,
+        '',
+    ].join('\n'));
+    const workspace = join(runDir, 'preflight-workspace');
+    mkdirSync(workspace, { recursive: true });
+    const extraArgs = overlay ? ['--patch', capsProbePath] : [];
+    const session = runHeadless(PROBE_PROMPT, workspace, extraArgs, 900000);
+    writeFileSync(join(runDir, 'preflight-probe.stdout.txt'), session.stdout);
+    writeFileSync(join(runDir, 'preflight-probe.stderr.txt'), session.stderr);
+    const stream = parseStream(session.stdout);
+    const refusal = capRefusalOf(stream);
+    const ok = session.status === 0 && refusal.found === true && refusal.cap === expectCap;
+    const result = {
+        overlay,
+        expectCap,
+        ok,
+        sessionStatus: session.status,
+        elapsedMs: session.elapsedMs,
+        commands: stream.calls.length,
+        refusal,
+        stderrTail: session.stderr.slice(-1200),
+    };
+    writeFileSync(join(runDir, 'preflight-probe.json'), JSON.stringify(result, null, 2));
+    return { ...result, stream };
+}
+
 async function preflight(runDir) {
     const pkgPath = join(PROFILE_DIR, 'package.json');
     if (exists(pkgPath) === false) {
@@ -461,14 +548,46 @@ async function preflight(runDir) {
         '    maxManualMembers: ' + CAP,
         '',
     ].join('\n'));
-    const dump = cli.runDsh(['--profile', PROFILE, '--patch', capsPath, '--dump-config'], { cwd: repoRoot, timeoutMs: 240000 });
-    const row = cli.extractRow(dump.stdout, 'agent-teams');
-    writeFileSync(join(runDir, 'dump-caps.txt'), dump.stdout + '\n=== stderr ===\n' + dump.stderr);
-    const overlayApplied = new RegExp('maxManualMembers: ' + CAP).test(String(row)) && new RegExp('maxMembers: ' + CAP).test(String(row));
-    if (overlayApplied === false) {
-        throw new Error('the --patch overlay did not reach the agent-teams config row: ' + String(row).slice(0, 400));
+    // Diagnostics only: this host may print nothing at all, so these byte counts
+    // are recorded and never trusted as proof that the overlay landed.
+    const dump = cli.dumpConfigRow(PROFILE, capsPath, { cwd: repoRoot });
+    writeFileSync(join(runDir, 'dump-caps.txt'), String(dump.row ?? '(no agent-teams row in --dump-config)')
+        + '\n=== metrics ===\n' + JSON.stringify({
+            status: dump.status,
+            stdoutBytes: dump.stdoutBytes,
+            stderrBytes: dump.stderrBytes,
+            stderrHead: dump.stderrHead,
+        }, null, 2) + '\n');
+
+    const probe = await probeOverlay(runDir, { overlay: true, expectCap: PROBE_CAP });
+    // Negative control on the real stream: the same reading must go RED when it
+    // is asked for a cap the overlay did not set. No second boot is needed.
+    const control = {
+        expectCap: PROBE_CAP + 1,
+        wronglyPassed: probe.stream === undefined ? true : capRefusalOf(probe.stream).cap === PROBE_CAP + 1,
+    };
+    if (control.wronglyPassed === true) {
+        throw new Error('preflight negative control is blind: the probe stream satisfied cap ' + control.expectCap + ' as well as cap ' + PROBE_CAP);
     }
-    return { dependency, bundles, capsPath, overlayApplied, dumpStatus: dump.status, row: String(row).trim() };
+    if (probe.ok !== true) {
+        throw new Error('the --patch overlay could not be PROVED by behaviour: expected the shipped refusal with cap ' + PROBE_CAP
+            + ', observed ' + JSON.stringify(String(probe.refusal.text).slice(0, 300))
+            + ' (probe exit ' + String(probe.sessionStatus) + ', tool calls ' + String(probe.commands)
+            + '; --dump-config printed ' + String(dump.stdoutBytes) + ' byte(s), diagnostics only)');
+    }
+    console.log('preflight: overlay PROVED by behaviour, not by stdout — ' + String(probe.refusal.text).trim());
+    console.log('preflight: negative control RED as required (same stream asked for cap ' + control.expectCap + '); --dump-config printed '
+        + String(dump.stdoutBytes) + ' byte(s), row ' + (dump.row === null ? 'absent' : 'present') + ' (diagnostics only)');
+    return {
+        dependency,
+        bundles,
+        capsPath,
+        overlayApplied: true,
+        proof: 'behaviour',
+        probe: { cap: PROBE_CAP, memberName: probe.refusal.memberName, text: String(probe.refusal.text).trim(), sessionStatus: probe.sessionStatus, elapsedMs: probe.elapsedMs, toolCalls: probe.commands },
+        negativeControl: control,
+        dump: { status: dump.status, stdoutBytes: dump.stdoutBytes, stderrBytes: dump.stderrBytes, stderrHead: dump.stderrHead, row: dump.row === null ? null : dump.row.trim() },
+    };
 }
 
 // ---------------------------------------------------------------- main
@@ -485,8 +604,19 @@ async function main() {
     mkdirSync(workspace, { recursive: true });
     console.log('# t21 add-member E2E — profile ' + PROFILE + ', cap ' + CAP + ', run dir ' + runDir);
 
+    if (preflightOnly === true) {
+        // Probe-only mode: no captain session is booted, so this is the cheap way
+        // to re-check the overlay proof (and, with --no-overlay, the control).
+        const probe = await probeOverlay(runDir, { overlay: noOverlay === false, expectCap: PROBE_CAP });
+        console.log('preflight-only: overlay=' + String(noOverlay === false) + ', expectCap=' + PROBE_CAP + ' ⇒ ' + (probe.ok ? 'GREEN' : 'RED'));
+        console.log('observed tool result: ' + String(probe.refusal.text).trim());
+        console.log('artifacts: ' + runDir);
+        if (noOverlay === true) process.exit(probe.ok ? 1 : 0);
+        process.exit(probe.ok ? 0 : 1);
+    }
+
     const pre = await preflight(runDir);
-    console.log('preflight: profile mounts ' + pre.dependency + ', --patch overlay applied (maxMembers=' + CAP + ', maxManualMembers=' + CAP + ')');
+    console.log('preflight: profile mounts ' + pre.dependency + ', --patch overlay applied (proved by ' + pre.proof + ', maxMembers=' + CAP + ', maxManualMembers=' + CAP + ')');
 
     console.log('session 1: real headless captain session (create -> add member -> duplicate -> cap) …');
     const session = runHeadless(promptOne, workspace, ['--patch', pre.capsPath], 1500000);
@@ -531,7 +661,15 @@ async function main() {
         team: TEAM,
         cap: CAP,
         routes: { workerA: ROUTE_A, workerB: ROUTE_B },
-        preflight: { dependency: pre.dependency, bundles: pre.bundles, overlayApplied: pre.overlayApplied, dumpStatus: pre.dumpStatus },
+        preflight: {
+            dependency: pre.dependency,
+            bundles: pre.bundles,
+            overlayApplied: pre.overlayApplied,
+            proof: pre.proof,
+            probe: pre.probe,
+            negativeControl: { expectCap: pre.negativeControl.expectCap, wronglyPassed: pre.negativeControl.wronglyPassed },
+            dump: pre.dump,
+        },
         session: {
             command: session.command,
             status: session.status,

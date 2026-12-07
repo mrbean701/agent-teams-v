@@ -66,7 +66,7 @@ nằm ở `spec.request.agentOptions`), chạy trên `indexMod.apply` + `team.js
 | a7 | team `halted` ⇒ 0 start + câu từ chối nguyên văn; route vẫn được ghi | `starts=0` |
 | a8 | team `staged` ⇒ 0 start + câu từ chối nguyên văn | `starts=0` |
 | a9 | member `stopping` ⇒ bị từ chối NGAY ở `setMemberRoute` (guard cũ, trước cả cờ), 0 start | `assert.rejects /is stopping; its route cannot be changed/` |
-| a10 | **bản copy `team.json` ERP**: 14 hồ sơ / 7 `removed`; chọn `qa-do-2` (`working`, id bền) + cờ ⇒ start trên `p2/m2`, dòng copy mang id phiên mới; **tệp ERP GỐC** không đổi sha/bytes/mtime | `erp sha 9f7420b6…`/1 533 117 B/mtime 1792817593185.6294 trước = sau |
+| a10 | **bản copy `team.json` ERP**: số hàng `present`/`removed` SUY TỪ chính bytes vừa đọc (t176 — bỏ hằng 14/7 và nhãn `working`); chọn `qa-do-2` (hàng `present`, id bền) + cờ ⇒ start trên `p2/m2`, dòng copy mang id phiên mới và **giữ nguyên status cũ**; **tệp ERP GỐC** không đổi sha/bytes/mtime | dữ liệu hiện tại 16 hồ sơ / 7 `removed`, `qa-do-2` status `idle`: `erp sha ba37e0f2…`/1 818 180 B trước = sau; `after.status === targetStatus` |
 | a11 | cùng hồ sơ ERP **không** cờ ⇒ 0 start, `durable-only`, id gốc nguyên, `routeOverride{source:'captain', provider:'p2'}` trong tệp | `starts=0` |
 
 ### Phát hiện phải khai: `routeOverride` KHÔNG còn sau khi start

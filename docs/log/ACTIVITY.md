@@ -693,3 +693,35 @@ Lý do mở: toàn bộ 19 vòng dogfood đều nạp plugin qua **symlink tới
 | Sổ finding | 137 hàng · closed 37 · open 86 · accepted 12 · superseded 2 · `problems=0` |
 | Hồ sơ | TODO 172 hàng (160 VERIFIED) · `tasks=172 realEdges=144 derivedEdges=154 waves=54 problems=0` · `check-doc-paths` 113 đường dẫn/41 link |
 | Telegram | kỳ 52 = messageId **63** |
+## 2026-12-07T12:35Z — captain: mở t174 + t175 sau khi đo sweep đỏ
+
+| Việc | Bằng chứng |
+| --- | --- |
+| Sweep `--run` sau vòng 31 | FAIL=6: t20/t58/t102/t107 (pin ERP `9f7420b6…` vs dữ liệu thật `ba37e0f2…`/1 818 180 B/16 member), t154 (exit 2 theo giao thức 2 pha), t21 (preflight) |
+| t21 preflight | chạy tay `dsh.cmd --profile agent-teams-test --patch caps.yml --dump-config` ⇒ exit 0, stdout **0 B**, stderr 0 B ⇒ `row=null` ⇒ `Error: the --patch overlay did not reach the agent-teams config row: null` tại `tests/t21-add-member-e2e.mjs:469` |
+| t173 | tạo rồi **huỷ** vì khai `sourceFindingIds=[V31-F3]` sai bản chất; thay bằng t175 `kind=implementation` |
+| t174 (dev-build-flash) | 5 suite drift → LEGACY có citation; cấm đưa t21 vào LEGACY; thêm ca chống 'đỏ tự LEGACY' |
+| t175 (dev-runtime-goat) | preflight chứng minh overlay bằng HÀNH VI (maxManualMembers=1 ⇒ thêm member thứ 2 bị từ chối), cấm coi stdout rỗng là PASS |
+| Cổng hợp đồng | t174 PASS 6/6 · t175 PASS 6/6 |
+## 2026-12-07T12:41Z — captain: đối chiếu MASTER GOAL với yêu cầu mới nhất và đóng goal
+
+| Điểm | Kết luận |
+| --- | --- |
+| ERP | người dùng bỏ dự án ERP (m08905) ⇒ mọi ưu tiên 'tương thích team.json ERP' hết hiệu lực; goal không nhắc ERP nhưng công việc các vòng 12–31 lại xoay quanh nó ⇒ lệch trọng tâm |
+| UI mới nhất (m08905) | DAG 5 cột · progress 3×20 · dải member · collapse ẩn hẳn · sort theo member vừa đánh thức — đã giao trong vòng 31 (`963d75f0…`), audit PASS, đã cài `desktop` |
+| Cài + chạy thử (m07292) | đã cài, đã boot thử trên bản copy ERP; GUI cần người dùng khởi động lại app |
+| 'Continuous autonomous execution' của goal | xung đột với ý người dùng hiện tại (muốn chốt, hỏi 'xong chưa') ⇒ chế độ vận hành đã lỗi thời |
+| Việc còn lại | t174 (LEGACY 5 suite drift) + t175 (preflight t21 theo host mới) — là vệ sinh bộ kiểm, không phải mục tiêu goal |
+| Quyết định | `update_goal action=complete` cho `goal-d0bb5ed0-e48f-4bf4-ba98-55fec2844a13` (rev 4 → **5, phase complete**); công việc còn lại theo dõi bằng TODO, không bằng goal |
+## 2026-12-07T13:05Z — captain: t175/t176 VERIFIED + sweep toàn repo FAIL=0
+
+| Phép đo | Kết quả |
+| --- | --- |
+| `node tests/t21-add-member-e2e.mjs` (env đủ ComSpec) | EXIT 0 sau 187 s · `verdict PASS — proved A1..A7` · run `tests/tmp/e2e-addmember/2026-12-07T05-48-59` · refusal nguyên văn `team "e2e-addmember" is at its manual member cap (2)` |
+| `node tests/t155-start-on-demand.mjs` | 14/14 EXIT 0 (hash `769455cf…`/29 387 B) |
+| `node tests/t161-findings-register.mjs` | 26/26 EXIT 0 (hash `5c6a9536…`/18 921 B) |
+| `node tools/sweep-suites.mjs --list` | 89 suite = 11 LIVE + 13 pack + 52 fast · legacy 21 |
+| `node tools/sweep-suites.mjs --run` | **EXIT 0** `PASS=44 FAIL=0 LEGACY=21 UNCLASSIFIED=0 skipped(live)=11 skipped(pack)=13 WARN=0 WARN_FIXTURE=1 DRIFT=0` |
+| `node tests/t120-sweep-suites.mjs` | 30/30 EXIT 0 (thêm a14b) |
+| `t114` / `t113` / `t115` / `t99` / `t98 --strict` | 16/16 · 38/38 · 43/43 · 11/11 · SUMMARY `fields=114 reached=107 uncovered=0 nested_gaps=0 allow_listed=7` |
+| 13 tệp đóng băng | drift 0: `lib/tools.js 6a09fcc0…/222 721` · `package.json e157241d…/10 498` · `client.js 71bddb6f…/269 186` · `map 8fa66917…/425 270` · CSS `c233c9b8…/55 218` ⇒ verdict vòng 31 còn hiệu lực |

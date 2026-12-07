@@ -28,8 +28,13 @@ const STATUSES = new Set(["CLOSED", "OPEN", "ACCEPTED", "SUPERSEDED"]);
 const SOURCES = new Set(["closure", "auditlog", "cả hai"]);
 const COLUMNS = ["id", "vòng", "severity", "vấn đề", "trạng thái", "đóng bởi", "bằng chứng", "nguồn"];
 const REPORT_REL = "docs/bao-cao-agent-teams.md";
-const CLOSE_WINDOW = 80; // luật KHOẢNG CÁCH (t163): từ khoá đóng phải nằm trong 80 ký tự NGAY SAU id
-const CLOSE_STRICT = /(?:CLOSED|ĐÃ ĐÓNG|đã đóng|đã vá và đã phát hành)/u;
+const CLOSE_AFTER = 80; // t164: từ khoá đóng trong 80 ký tự SAU id …
+const CLOSE_BEFORE = 40; // … HOẶC trong 40 ký tự TRƯỚC id
+// Bộ từ khoá (t164 bổ sung đã sửa / ĐÓNG / ĐÃ VÁ). Phủ định (KHÔNG ĐÓNG, chưa đóng) bị loại ở closureKeywordHits().
+const CLOSE_KEYWORD = /(?<![A-Za-z])(?:CLOSED|ĐÃ ĐÓNG|đã đóng|đã vá và đã phát hành|ĐÃ VÁ|đã sửa|ĐÓNG)(?![A-Za-z])/gu;
+const NEGATION_TAIL = /(?:KHÔNG|không|CHƯA|chưa)\s*$/u;
+// Ưu tiên từ khoá mạnh khi hai từ khoá cùng khoảng cách (CLOSED thắng đã sửa/ĐÓNG).
+const KEYWORD_RANK = (keyword) => (/^(?:CLOSED|ĐÃ ĐÓNG|ĐÃ VÁ|đã đóng|đã vá và đã phát hành)$/u.test(keyword) ? 0 : 2);
 const OPEN_SUFFIX = "(không có câu đóng trong tài liệu)";
 const OPEN_SENTENCE = "OPEN = chưa có câu ghi nhận đóng trong tài liệu, KHÔNG phải lỗi còn tồn tại";
 const HOWTO_HEADING = /^##\s+Đọc sổ này thế nào\s*$/u;
@@ -90,22 +95,48 @@ function scanDocs(opts) {
   return { closureFiles: closureFiles.length, closureIds, logIds, union, onlyLog };
 }
 
-// Luật KHOẢNG CÁCH (t163): một dòng là CÓ CÂU ĐÓNG cho id X khi trong 80 ký tự NGAY SAU X
-// có một từ khoá đóng. KHÔNG còn điều kiện độ dài dòng ⇒ dòng 700 ký tự vẫn tính nếu từ khoá
-// đứng sát id; ngược lại, dòng liệt kê nhiều id rồi mới tới từ khoá chỉ tính các id đủ gần.
+// Trả về MỌI lần xuất hiện từ khoá đóng trên một dòng, đã loại các lần nằm sau chuỗi phủ định
+// (KHÔNG ĐÓNG, chưa đóng, KHÔNG CLOSED …).
+function closureKeywordHits(line) {
+  const hits = [];
+  CLOSE_KEYWORD.lastIndex = 0;
+  let match;
+  while ((match = CLOSE_KEYWORD.exec(line)) !== null) {
+    const before = line.slice(Math.max(0, match.index - 14), match.index);
+    if (NEGATION_TAIL.test(before)) continue;
+    hits.push({ start: match.index, end: match.index + match[0].length, keyword: match[0], rank: KEYWORD_RANK(match[0]) });
+  }
+  return hits;
+}
+
+// Luật CỬA SỔ HAI CHIỀU (t164): một dòng là CÓ CÂU ĐÓNG cho id X khi trên cùng dòng có từ khoá
+// nằm trong 80 ký tự SAU X hoặc trong 40 ký tự TRƯỚC X. Lấy từ khoá GẦN NHẤT; không giới hạn
+// độ dài dòng. Dòng liệt kê nhiều id rồi mới tới từ khoá vẫn chỉ tính các id đủ gần.
 function sentencesIn(file) {
   const out = new Map();
   if (!fs.existsSync(file)) return out;
   fs.readFileSync(file, "utf8").split(/\r?\n/u).forEach((line, i) => {
+    const hits = closureKeywordHits(line);
+    if (hits.length === 0) return;
     ID_RE.lastIndex = 0;
     let match;
     while ((match = ID_RE.exec(line)) !== null) {
       const id = match[0];
-      const window = line.slice(match.index + id.length, match.index + id.length + CLOSE_WINDOW);
-      if (!CLOSE_STRICT.test(window)) continue;
-      const distance = window.search(CLOSE_STRICT);
+      const idStart = match.index;
+      const idEnd = idStart + id.length;
+      let best = null;
+      for (const hit of hits) {
+        if (hit.start >= idEnd && hit.start - idEnd <= CLOSE_AFTER) {
+          const distance = hit.start - idEnd;
+          if (best === null || distance < best.distance || (distance === best.distance && hit.rank < best.rank)) best = { distance, side: "after", rank: hit.rank };
+        } else if (hit.end <= idStart && idStart - hit.end <= CLOSE_BEFORE) {
+          const distance = idStart - hit.end;
+          if (best === null || distance < best.distance || (distance === best.distance && hit.rank < best.rank)) best = { distance, side: "before", rank: hit.rank };
+        }
+      }
+      if (best === null) continue;
       const previous = out.get(id);
-      if (previous === undefined || distance < previous.distance) out.set(id, { line: i + 1, text: line.trim(), distance });
+      if (previous === undefined || best.distance < previous.distance || (best.distance === previous.distance && best.rank < previous.rank)) out.set(id, { line: i + 1, text: line.trim(), distance: best.distance, side: best.side, rank: best.rank });
     }
   });
   return out;
@@ -119,10 +150,18 @@ function scanSentences(opts, docs) {
   }
   const auditSentences = sentencesIn(opts.auditLog);
   const reportSentences = sentencesIn(opts.reportFile);
+  // Bốn số dưới đây tính trên NGUỒN BÁO CÁO (nguồn mà luật cửa sổ sinh ra để chấm); closure/AUDIT.md dùng cùng luật nhưng không nằm trong số này.
   let maxDistanceUsed = 0;
-  // số in ra là max của NGUỒN BÁO CÁO (nguồn mà luật khoảng cách sinh ra để chấm); closure/AUDIT.md cũng dùng cùng luật nhưng không nằm trong số này.
-  for (const hit of reportSentences.values()) if (hit.distance > maxDistanceUsed) maxDistanceUsed = hit.distance;
-  return { closureSentences, auditSentences, reportSentences, closureFiles: docs.closureFiles, maxDistanceUsed };
+  let maxDistanceBefore = 0;
+  let maxDistanceAfter = 0;
+  let keywordHitsBefore = 0;
+  let keywordHitsAfter = 0;
+  for (const hit of reportSentences.values()) {
+    if (hit.distance > maxDistanceUsed) maxDistanceUsed = hit.distance;
+    if (hit.side === "before") { keywordHitsBefore += 1; if (hit.distance > maxDistanceBefore) maxDistanceBefore = hit.distance; }
+    else { keywordHitsAfter += 1; if (hit.distance > maxDistanceAfter) maxDistanceAfter = hit.distance; }
+  }
+  return { closureSentences, auditSentences, reportSentences, closureFiles: docs.closureFiles, maxDistanceUsed, maxDistanceBefore, maxDistanceAfter, keywordHitsBefore, keywordHitsAfter };
 }
 
 // Mục "Đọc sổ này thế nào" phải nằm NGAY SAU tiêu đề, trước bảng, và nói đủ 4 trạng thái.
@@ -232,6 +271,10 @@ function evaluate(opts) {
     idsWithClosureWithin80AuditLog: sentences.auditSentences.size,
     idsWithClosureWithin80Report: sentences.reportSentences.size,
     maxDistanceUsed: sentences.maxDistanceUsed,
+    maxDistanceBefore: sentences.maxDistanceBefore,
+    maxDistanceAfter: sentences.maxDistanceAfter,
+    keywordHitsBefore: sentences.keywordHitsBefore,
+    keywordHitsAfter: sentences.keywordHitsAfter,
     idsInClosures: docs.closureIds.size, idsInAuditLog: docs.logIds.size, idsOnlyInAuditLog: docs.onlyLog, unionTotal: docs.union.size,
   };
 }
@@ -247,7 +290,7 @@ function main() {
       idsInClosures: state.idsInClosures, idsInAuditLog: state.idsInAuditLog, idsOnlyInAuditLog: state.idsOnlyInAuditLog, idsOnlyInAuditLogCount: state.idsOnlyInAuditLog.length, unionTotal: state.unionTotal,
       rows: state.rows.length, missing: state.missing, extra: state.extra, missingInClosures: state.missingInClosures, missingInAuditLog: state.missingInAuditLog, extraVsClosures: state.extraVsClosures, extraVsAuditLog: state.extraVsAuditLog, duplicates: state.duplicates, badStatus: state.badStatus,
       badSource: state.badSource, closedMissingEvidence: state.closedMissingEvidence, badEvidenceShape: state.badEvidenceShape, rowProblems: state.rowProblems,
-      idsWithClosureWithin80Closures: state.idsWithClosureWithin80Closures, idsWithClosureWithin80AuditLog: state.idsWithClosureWithin80AuditLog, idsWithClosureWithin80Report: state.idsWithClosureWithin80Report, maxDistanceUsed: state.maxDistanceUsed, maxDistanceRule: CLOSE_WINDOW,
+      idsWithClosureWithin80Closures: state.idsWithClosureWithin80Closures, idsWithClosureWithin80AuditLog: state.idsWithClosureWithin80AuditLog, idsWithClosureWithin80Report: state.idsWithClosureWithin80Report, maxDistanceUsed: state.maxDistanceUsed, maxDistanceBefore: state.maxDistanceBefore, maxDistanceAfter: state.maxDistanceAfter, keywordHitsBefore: state.keywordHitsBefore, keywordHitsAfter: state.keywordHitsAfter, windowAfter: CLOSE_AFTER, windowBefore: CLOSE_BEFORE,
       reportNotClosed: state.reportNotClosed, openMissingSuffix: state.openMissingSuffix, howToRead: state.howToRead, reportFile: opts.reportFile,
       closed: state.counts.CLOSED, open: state.counts.OPEN, accepted: state.counts.ACCEPTED, superseded: state.counts.SUPERSEDED,
       problems: state.problemsTotal, strictOpenBlocks: opts.mode === "strict" && state.counts.OPEN > 0,
@@ -277,6 +320,8 @@ function main() {
       + " idsWithClosureWithin80AuditLog=" + state.idsWithClosureWithin80AuditLog
       + " idsWithClosureWithin80Report=" + state.idsWithClosureWithin80Report
       + " maxDistanceUsed=" + state.maxDistanceUsed
+      + " maxDistanceBefore=" + state.maxDistanceBefore + " maxDistanceAfter=" + state.maxDistanceAfter
+      + " keywordHitsBefore=" + state.keywordHitsBefore + " keywordHitsAfter=" + state.keywordHitsAfter
       + " reportRowsStillOpen=" + state.reportNotClosed.length
       + " openMissingSuffix=" + state.openMissingSuffix.length + " howToReadProblems=" + state.howToRead.length
       + " problems=" + state.problemsTotal

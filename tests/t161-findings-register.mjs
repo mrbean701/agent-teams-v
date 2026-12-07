@@ -284,7 +284,15 @@ test("a26 t164: V21-F2 + V26-F1 are CLOSED with the verbatim report line, V26-F2
   }
   for (const id of ["V26-F2", "V26-F3", "V26-F4", "V26-F5"]) assert.equal(get(id)[4], "OPEN", id + " has no closure sentence and must stay OPEN");
   const p = JSON.parse(run(["--json"]).stdout);
-  assert.equal(p.closed, 35, "documented t164 total: 28 + 6 OPEN->CLOSED + 1 SUPERSEDED->CLOSED");
+  // t176: the register is a LIVING document — two more findings were closed after t164, so a literal
+  // total reds this gate for a reason that has nothing to do with the gate. The t164 number survives
+  // as a FLOOR; the live count is derived from the register rows this test just parsed (same isRow/cells
+  // parse the gate uses) and then cross-checked against the gate's own partition of the same rows.
+  const closedInRegister = rows.filter((c) => c[4] === "CLOSED").length;
+  assert.equal(p.rows, rows.length, "the gate must see the same number of rows the test parsed: " + p.rows + " vs " + rows.length);
+  assert.equal(p.closed, closedInRegister, "the gate CLOSED count must equal the register's CLOSED rows: " + closedInRegister);
+  assert.equal(p.closed + p.open + p.accepted + p.superseded, rows.length, "every register row falls in exactly one status bucket");
+  assert.ok(p.closed >= 35, "CLOSED must not fall below the documented t164 total of 35: " + p.closed);
   assert.equal(p.superseded, 2);
   assert.ok(p.maxDistanceAfter <= 80 && p.maxDistanceBefore <= 40, "both windows must stay inside their caps");
   assert.ok(p.keywordHitsAfter > 0 && p.keywordHitsBefore > 0, "both directions must be exercised by the real corpus");

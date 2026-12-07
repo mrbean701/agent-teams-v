@@ -272,10 +272,20 @@ test('a10 ERP copy: a working row with a durable id starts on the new route; the
     const beforeBytes = await readFile(ERP_TEAM);
     const beforeSha = createHash('sha256').update(beforeBytes).digest('hex');
     const roster = JSON.parse(beforeBytes.toString('utf8'));
-    assert.equal(roster.members.length, 14, 'the ERP roster has 14 rows');
-    assert.equal(roster.members.filter((m) => m.status === 'removed').length, 7, '7 of them are removed');
+    // t176 (V31-F3): the ERP roster is DATA OUTSIDE this repo — it grew from 14 to 16 rows and
+    // qa-do-2 now reports 'idle' instead of 'working'. Literal counts made this case red for a
+    // reason that says nothing about start_if_needed, so the shape is derived from the bytes just
+    // read: the case needs (a) at least one REMOVED row, to prove removed rows are skipped, and
+    // (b) a present row with a durable id — the start path (lib/tools.js:3358, :3370) refuses on
+    // 'removed' and on a live id, never on a particular status label.
+    const removedRows = roster.members.filter((m) => m.status === 'removed');
+    const presentRows = roster.members.filter((m) => m.status !== 'removed');
+    assert.ok(presentRows.length > 0, 'the borrowed roster must carry at least one present row: ' + roster.members.length + ' rows, ' + removedRows.length + ' removed');
+    assert.ok(removedRows.length > 0, 'the borrowed roster must still exercise removed rows: ' + removedRows.length + ' of ' + roster.members.length);
+    assert.equal(presentRows.length + removedRows.length, roster.members.length, 'every row is either present or removed');
     const target = roster.members.find((m) => m.name === 'qa-do-2');
-    assert.ok(target && target.id !== '' && target.status === 'working', 'qa-do-2 is a live-status row with a durable id');
+    assert.ok(target && target.id !== '' && target.status !== 'removed', 'qa-do-2 is a present row with a durable id (status ' + (target && target.status) + ')');
+    const targetStatus = target.status;
     const workspace = await mkdtemp(join(tmpdir(), 't155-erp-'));
     try {
         const h = makeHarness(workspace);
@@ -300,7 +310,7 @@ test('a10 ERP copy: a working row with a durable id starts on the new route; the
         // override under a live descriptor makes the cold-resume guard reject the resume.
         assert.equal(after.provider + '/' + after.model, 'p2/m2', 'the escalation records the live route durably');
         assert.equal(after.routeOverride, undefined, 'the override is promoted, not left behind');
-        assert.equal(after.status, 'working', 'the row keeps reporting the status it had');
+        assert.equal(after.status, targetStatus, 'the row keeps reporting the status it had (' + targetStatus + ')');
         const afterBytes = await readFile(ERP_TEAM);
         const afterStat = await stat(ERP_TEAM);
         assert.equal(createHash('sha256').update(afterBytes).digest('hex'), beforeSha, 'the ERP ORIGINAL must not change');
